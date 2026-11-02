@@ -19,14 +19,22 @@ value_of() {
 }
 
 [ "$(value_of APP_ENV)" = "production" ] || fail "APP_ENV must be production"
-[ "$(value_of AUTH_ADAPTER)" = "host" ] || fail "AUTH_ADAPTER must be host"
-
 # a service nobody can authenticate against is not worth deploying, and the
 # resolver would reject every request rather than say why
-[ -n "$(value_of HOST_JWT_ISSUER)" ] || fail "HOST_JWT_ISSUER is required"
-if [ -z "$(value_of HOST_JWT_PUBLIC_KEY)" ] && [ -z "$(value_of HOST_JWT_SECRET)" ]; then
-  fail "a host signing key or shared secret is required"
-fi
+case "$(value_of AUTH_ADAPTER)" in
+  firebase)
+    [ -n "$(value_of FIREBASE_PROJECT_ID)" ] || fail "FIREBASE_PROJECT_ID is required"
+    ;;
+  host)
+    [ -n "$(value_of HOST_JWT_ISSUER)" ] || fail "HOST_JWT_ISSUER is required"
+    if [ -z "$(value_of HOST_JWT_PUBLIC_KEY)" ] && [ -z "$(value_of HOST_JWT_SECRET)" ]; then
+      fail "a host signing key or shared secret is required"
+    fi
+    ;;
+  *)
+    fail "AUTH_ADAPTER must be firebase or host"
+    ;;
+esac
 
 [ -n "$(value_of GRADUS_API_DOMAIN)" ] || fail "GRADUS_API_DOMAIN is required"
 
