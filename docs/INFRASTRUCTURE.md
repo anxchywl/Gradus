@@ -10,6 +10,11 @@ locked and committed; CI installs with `--frozen`. Only the application lockfile
 (`gradus_app/pubspec.lock`) is committed on the Flutter side; the library packages
 resolve through it.
 
+One backend dependency, `numer-identity`, comes from a tag of the public NUmer
+repository rather than a package index, so resolving it needs `git` and access to
+github.com. The image installs `git` in its build stage only; the stage that runs
+has none.
+
 ## Repository layout
 
 ```text
@@ -197,11 +202,17 @@ development scaffolding.
 |---|---|---|---|
 | Local | `development` | `development` | optional |
 | CI | `test` | `development` | disabled |
-| Staging | `production` | `host` | disabled |
-| Production | `production` | `host` | disabled |
+| Staging | `production` | `firebase` | disabled |
+| Production | `production` | `firebase` | disabled |
 
-Staging and production both require a host issuer and signing key, and
-`deploy/preflight.sh` refuses to ship without them.
+Staging and production both require `FIREBASE_PROJECT_ID`, and
+`deploy/preflight.sh` refuses to ship without it. The `host` adapter is
+deprecated: preflight still accepts it, with an issuer and a key, as the rollback
+for one release. What each adapter verifies is under
+[backend identity](./ARCHITECTURE.md#backend-identity).
+
+The service needs outbound https to googleapis.com to fetch the keys a Firebase
+token is verified with.
 
 ## Deployment
 
@@ -245,20 +256,23 @@ On the host: the repository checked out at `DEPLOY_PATH`, a filled
 `.env.production` beside it, and a Caddy site block for the domain reverse
 proxying `gradus-backend-1:8000`.
 
-All of that is in place, and `v0.1.2` is deployed. `preflight.sh` requires
-`HOST_JWT_ISSUER` and a key, and it refuses without them - a service nobody can
-authenticate against is not worth shipping. There is no separate host
-application yet, so the issuer is this project's own: an HS256 secret held only
-in `.env.production`. That is honest for a prototype and wrong for anything
-else; when a real host exists, the algorithm moves to RS256 and only its public
-half lives here.
+All of that is in place, and `v0.1.2` is deployed. It runs the `host` adapter
+with an issuer of this project's own: an HS256 secret held only in
+`.env.production`. Moving to `firebase` means setting `AUTH_ADAPTER=firebase` and
+`FIREBASE_PROJECT_ID` in that file before deploying a release that knows the
+adapter. Keep the `HOST_JWT_*` values for as long as the rollback is wanted:
+a release without the adapter, `v0.1.2` included, refuses to start with
+`AUTH_ADAPTER=firebase`, so going back to one means setting `AUTH_ADAPTER=host`
+too. The automatic image rollback reuses the same file, so it cannot restore such
+a release on its own.
 
 `deploy.sh` detects whether another project's Caddy already owns 80 and 443. If
 it does, the service joins that proxy's network for ingress only through
 `docker/docker-compose.shared-host.yml`; if it does not, it publishes its own
 port. Preflight runs first and refuses a dirty tree, a non-production `APP_ENV`,
 a development adapter, a development token, enabled API documentation, a missing
-host key, or a missing proxy network. A failed deployment restores the
+Firebase project id or, for the `host` adapter, a missing issuer or key, or a
+missing proxy network. A failed deployment restores the
 previous image.
 
 The proxy needs a site block for `GRADUS_API_DOMAIN` reverse-proxying

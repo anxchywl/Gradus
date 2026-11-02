@@ -63,8 +63,17 @@ systems.
   it is used only when it matches `^[A-Za-z0-9._-]{1,64}$`, and is otherwise
   replaced.
 - **Authentication.** `Authorization: Bearer <token>`. The token is resolved to
-  an identity by the configured adapter. No endpoint reads identity, role or
-  ownership from a body, a query parameter or any other header.
+  an identity by the configured adapter. In production the adapter is `firebase`
+  and the token is the host's Firebase ID token; `host` is deprecated. No
+  endpoint reads identity, role or ownership from a body, a query parameter or
+  any other header.
+
+  | Code | Status | Means |
+  |---|---|---|
+  | `token_missing` | 401 | No bearer token |
+  | `token_invalid` | 401 | The adapter does not accept the token |
+  | `host_auth_unconfigured` | 401 | The deprecated `host` adapter has no issuer or key |
+  | `auth_keys_unavailable` | 503 | The Firebase verification keys could not be fetched; the token was not judged |
 - **Caching.** Every `/api/` response is `Cache-Control: private, no-store`.
 
 ## Conventions for endpoints not yet written
