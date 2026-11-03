@@ -1,50 +1,28 @@
-import 'package:app_ui/app_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:numer_ui/compat.dart';
+
+import 'selectable_card.dart';
 
 // the kit styles carry no colour, these are for places that need one
 Color gradusPrimaryText(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.light
-    ? AppColors.textPrimary
-    : AppColors.textPrimaryDark;
-
-Color gradusSurface(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.light
-    ? AppColors.white
-    : AppColors.surfaceDark;
+    AppColors.of(context).textPrimary;
 
 Color gradusMutedSurface(BuildContext context) =>
-    Theme.of(context).brightness == Brightness.light
-    ? AppColors.fieldBackground
-    : AppColors.borderDark;
+    AppColors.of(context).fieldBackground;
 
 enum GradusTone { neutral, info, warning }
 
 Color _toneForeground(GradusTone tone, BuildContext context) => switch (tone) {
-  GradusTone.neutral => AppColors.textSecondary,
-  GradusTone.info => AppColors.info,
-  GradusTone.warning => AppColors.warning,
+  GradusTone.neutral => AppColors.of(context).textSecondary,
+  GradusTone.info => AppColors.of(context).info,
+  GradusTone.warning => AppColors.of(context).warning,
 };
 
-Color _toneBackground(GradusTone tone, BuildContext context) {
-  if (Theme.of(context).brightness != Brightness.light) {
-    // the light tints are far too bright on a dark surface
-    return _toneForeground(tone, context).withValues(alpha: 0.16);
-  }
-  return switch (tone) {
-    GradusTone.neutral => AppColors.fieldBackground,
-    GradusTone.info => AppColors.infoLight,
-    GradusTone.warning => AppColors.warningLight,
-  };
-}
-
-// the home indicator would otherwise sit on top of the last control; the
-// keyboard takes this padding back, because it lifts the sheet clear itself
-EdgeInsets gradusSheetPadding(BuildContext context) =>
-    AppSpacing.screenPadding.copyWith(
-      // the theme's drag handle already stands above the header
-      top: AppSpacing.xs,
-      bottom: AppSpacing.df + MediaQuery.paddingOf(context).bottom,
-    );
+Color _toneBackground(GradusTone tone, BuildContext context) => switch (tone) {
+  GradusTone.neutral => AppColors.of(context).fieldBackground,
+  GradusTone.info => AppColors.of(context).infoLight,
+  GradusTone.warning => AppColors.of(context).warningLight,
+};
 
 // a dropdown opens a second surface over the sheet; this looks like the fields
 // beside it and hands over to a panel inside the sheet itself
@@ -87,17 +65,17 @@ class GradusChooserField extends StatelessWidget {
                 value,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.bodyLarge.copyWith(
+                style: AppTextStyles.of(context).bodyLarge.copyWith(
                   color: isEnabled
                       ? gradusPrimaryText(context)
-                      : AppColors.textSecondary,
+                      : AppColors.of(context).textSecondary,
                 ),
               ),
             ),
-            const AppIcon(
+            AppIcon(
               AppIcons.chevronDown,
               size: AppSpacing.iconSm,
-              color: AppColors.textSecondary,
+              color: AppColors.of(context).textSecondary,
             ),
           ],
         ),
@@ -118,13 +96,10 @@ class GradusChooserOption<T> {
 class GradusChooserPanel<T> extends StatelessWidget {
   const GradusChooserPanel({
     super.key,
-    required this.title,
     required this.rows,
     required this.selected,
     required this.onSelected,
   });
-
-  final String title;
 
   // the caller groups the options, because only it knows what they mean
   final List<List<GradusChooserOption<T>>> rows;
@@ -137,8 +112,6 @@ class GradusChooserPanel<T> extends StatelessWidget {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      GradusSheetTitle(text: title),
-      AppSpacing.verticalDf,
       for (final row in rows) ...[
         // a wrap rather than a row, so a group too wide for the sheet folds
         Wrap(
@@ -175,25 +148,10 @@ class _ChooserChip extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     selected: isSelected,
     button: true,
-    child: AppCard(
+    child: GradusSelectableCard(
+      label: label,
+      isSelected: isSelected,
       onTap: onTap,
-      // the kit's own small-control height, so the target is reachable
-      height: AppSpacing.buttonHeightSm,
-      padding: AppSpacing.buttonPaddingCompact,
-      borderRadius: AppSpacing.borderRadiusRound,
-      backgroundColor: isSelected
-          ? AppColors.primary
-          : gradusMutedSurface(context),
-      // without a width factor the centre would claim the whole wrap line
-      child: Center(
-        widthFactor: 1,
-        child: Text(
-          label,
-          style: AppTextStyles.chip.copyWith(
-            color: isSelected ? AppColors.white : gradusPrimaryText(context),
-          ),
-        ),
-      ),
     ),
   );
 }
@@ -207,7 +165,6 @@ class GradusFormActions extends StatelessWidget {
     required this.onPrimary,
     this.secondaryLabel,
     this.onSecondary,
-    this.isPrimaryDestructive = false,
     this.isSecondaryDestructive = false,
     this.isSecondaryEnabled = true,
     this.isPrimaryEnabled = true,
@@ -217,22 +174,16 @@ class GradusFormActions extends StatelessWidget {
   final VoidCallback onPrimary;
   final String? secondaryLabel;
   final VoidCallback? onSecondary;
-  final bool isPrimaryDestructive;
   final bool isSecondaryDestructive;
   final bool isSecondaryEnabled;
   final bool isPrimaryEnabled;
 
   @override
   Widget build(BuildContext context) {
-    final destructive = Theme.of(context).brightness == Brightness.light
-        ? AppColors.errorText
-        : AppColors.errorTextDark;
     final primary = AppPrimaryButton(
       text: primaryLabel,
-      // a sheet's commitment is a step down from a screen's own call to action
-      size: AppButtonSize.medium,
+      width: double.infinity,
       isEnabled: isPrimaryEnabled,
-      color: isPrimaryDestructive ? destructive : null,
       onPressed: onPrimary,
     );
     final secondary = secondaryLabel;
@@ -269,14 +220,11 @@ class _CompactAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isLight = Theme.of(context).brightness == Brightness.light;
     final foreground = isDestructive
-        ? (isLight ? AppColors.errorText : AppColors.errorTextDark)
+        ? AppColors.of(context).error
         : gradusPrimaryText(context);
     final background = isDestructive
-        ? (isLight
-              ? AppColors.errorLight
-              : AppColors.errorTextDark.withValues(alpha: 0.15))
+        ? AppColors.of(context).errorLight
         : gradusMutedSurface(context);
     final isActive = isEnabled && onPressed != null;
 
@@ -287,10 +235,10 @@ class _CompactAction extends StatelessWidget {
         opacity: isActive ? 1 : 0.5,
         child: Material(
           color: background,
-          borderRadius: AppSpacing.borderRadiusDf,
+          borderRadius: AppSpacing.borderRadiusMd,
           child: InkWell(
             onTap: isActive ? onPressed : null,
-            borderRadius: AppSpacing.borderRadiusDf,
+            borderRadius: AppSpacing.borderRadiusMd,
             child: SizedBox(
               // level with the commitment beside it
               height: AppSpacing.buttonHeightDf,
@@ -300,7 +248,9 @@ class _CompactAction extends StatelessWidget {
                   widthFactor: 1,
                   child: Text(
                     label,
-                    style: AppTextStyles.button.copyWith(color: foreground),
+                    style: AppTextStyles.of(
+                      context,
+                    ).button.copyWith(color: foreground),
                   ),
                 ),
               ),
@@ -310,20 +260,6 @@ class _CompactAction extends StatelessWidget {
       ),
     );
   }
-}
-
-// the heading of a sheet, centred over the fields it introduces
-class GradusSheetTitle extends StatelessWidget {
-  const GradusSheetTitle({super.key, required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    text,
-    textAlign: TextAlign.center,
-    style: AppTextStyles.titleLarge.copyWith(color: gradusPrimaryText(context)),
-  );
 }
 
 // the same height and radius as the rows it follows, so a list ends in a
@@ -338,19 +274,20 @@ class GradusAddRow extends StatelessWidget {
   Widget build(BuildContext context) => AppCard(
     onTap: onTap,
     padding: AppSpacing.cardPaddingSm,
-    backgroundColor: gradusMutedSurface(context),
     child: Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const AppIcon(
+        AppIcon(
           AppIcons.add,
           size: AppSpacing.iconSm,
-          color: AppColors.primary,
+          color: AppColors.of(context).primary,
         ),
         AppSpacing.horizontalSm,
         Text(
           label,
-          style: AppTextStyles.button.copyWith(color: AppColors.primary),
+          style: AppTextStyles.of(
+            context,
+          ).button.copyWith(color: AppColors.of(context).primary),
         ),
       ],
     ),
@@ -372,9 +309,9 @@ class GradusNote extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Text(
     text,
-    style: AppTextStyles.bodySmall.copyWith(
-      color: _toneForeground(tone, context),
-    ),
+    style: AppTextStyles.of(
+      context,
+    ).bodySmall.copyWith(color: _toneForeground(tone, context)),
   );
 }
 
@@ -393,13 +330,13 @@ class GradusGradeBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isLight = Theme.of(context).brightness == Brightness.light;
     final foreground = countsTowardGpa
-        ? AppColors.primary
-        : AppColors.textSecondary;
+        ? AppColors.of(context).primary
+        : AppColors.of(context).textSecondary;
+    // the badge sits on a card, so the muted one takes the page behind it
     final background = countsTowardGpa
-        ? (isLight ? AppColors.primaryLight : AppColors.primaryLightDark)
-        : gradusMutedSurface(context);
+        ? AppColors.of(context).primaryLight
+        : AppColors.of(context).background;
 
     return Container(
       // fixed, not minimum: a wider letter would step the names beside it out
@@ -414,7 +351,9 @@ class GradusGradeBadge extends StatelessWidget {
         letter,
         textAlign: TextAlign.center,
         style:
-            (isLarge ? AppTextStyles.headlineSmall : AppTextStyles.titleMedium)
+            (isLarge
+                    ? AppTextStyles.of(context).headlineSmall
+                    : AppTextStyles.of(context).titleMedium)
                 .copyWith(color: foreground),
       ),
     );
@@ -447,19 +386,21 @@ class GradusStatTile extends StatelessWidget {
       Text(
         label,
         textAlign: _textAlign,
-        style: AppTextStyles.labelSmall.copyWith(
-          color: AppColors.textSecondary,
-        ),
+        style: AppTextStyles.of(
+          context,
+        ).labelSmall.copyWith(color: AppColors.of(context).textSecondary),
       ),
       AppSpacing.verticalXs,
       Text(
         value,
         textAlign: _textAlign,
         style: isPlaceholder
-            ? AppTextStyles.bodyMedium.copyWith(color: AppColors.textSecondary)
-            : AppTextStyles.titleMedium.copyWith(
-                color: gradusPrimaryText(context),
-              ),
+            ? AppTextStyles.of(
+                context,
+              ).bodyMedium.copyWith(color: AppColors.of(context).textSecondary)
+            : AppTextStyles.of(
+                context,
+              ).titleMedium.copyWith(color: gradusPrimaryText(context)),
       ),
     ],
   );
@@ -485,9 +426,9 @@ class GradusSectionHeader extends StatelessWidget {
         child: Text(
           title,
           textAlign: TextAlign.center,
-          style: AppTextStyles.sectionHeader.copyWith(
-            color: gradusPrimaryText(context),
-          ),
+          style: AppTextStyles.of(
+            context,
+          ).sectionHeader.copyWith(color: gradusPrimaryText(context)),
         ),
       ),
       ?trailing,
@@ -540,9 +481,9 @@ class GradusEmptyState extends StatelessWidget {
           Text(
             title,
             textAlign: TextAlign.center,
-            style: AppTextStyles.titleLarge.copyWith(
-              color: gradusPrimaryText(context),
-            ),
+            style: AppTextStyles.of(
+              context,
+            ).titleLarge.copyWith(color: gradusPrimaryText(context)),
           ),
           if (message case final message?) ...[
             AppSpacing.verticalSm,
@@ -552,8 +493,8 @@ class GradusEmptyState extends StatelessWidget {
               child: Text(
                 message,
                 textAlign: TextAlign.center,
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textSecondary,
+                style: AppTextStyles.of(context).bodyMedium.copyWith(
+                  color: AppColors.of(context).textSecondary,
                 ),
               ),
             ),
@@ -564,7 +505,11 @@ class GradusEmptyState extends StatelessWidget {
             // the text above so a tablet does not stretch it edge to edge
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: AppSpacing.xxxxl * 5),
-              child: AppPrimaryButton(text: actionLabel!, onPressed: onAction),
+              child: AppPrimaryButton(
+                text: actionLabel!,
+                width: double.infinity,
+                onPressed: onAction,
+              ),
             ),
           ],
         ],
@@ -595,9 +540,9 @@ class GradusField extends StatelessWidget {
       padding: const EdgeInsets.only(left: AppSpacing.xs, bottom: 6),
       child: Text(
         label,
-        style: AppTextStyles.labelMedium.copyWith(
-          color: gradusPrimaryText(context),
-        ),
+        style: AppTextStyles.of(
+          context,
+        ).labelMedium.copyWith(color: gradusPrimaryText(context)),
       ),
     );
     final column = Column(
@@ -624,9 +569,7 @@ class GradusDividerLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).brightness == Brightness.light
-        ? AppColors.lightGrey
-        : AppColors.borderDark;
+    final color = AppColors.of(context).divider;
     return Row(
       children: [
         Expanded(child: Divider(height: 1, thickness: 1, color: color)),
@@ -634,8 +577,8 @@ class GradusDividerLabel extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
           child: Text(
             text.toUpperCase(),
-            style: AppTextStyles.labelSmall.copyWith(
-              color: AppColors.textSecondary,
+            style: AppTextStyles.of(context).labelSmall.copyWith(
+              color: AppColors.of(context).textSecondary,
               letterSpacing: 1.4,
             ),
           ),
