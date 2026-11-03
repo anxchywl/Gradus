@@ -24,6 +24,7 @@ HOST_ALGORITHMS = frozenset(
 
 
 class AuthAdapter(StrEnum):
+    firebase = "firebase"
     host = "host"
     development = "development"
 
@@ -96,6 +97,21 @@ class Settings(BaseSettings):
     host_operator_value: str | None = Field(
         default=None,
         alias="HOST_OPERATOR_VALUE",
+    )
+
+    # configuration only, so a build never trusts a project nobody chose
+    firebase_project_id: str = Field(default="", alias="FIREBASE_PROJECT_ID")
+    firebase_roles_claim: str = Field(
+        default="numer_roles",
+        alias="FIREBASE_ROLES_CLAIM",
+        min_length=1,
+        max_length=64,
+    )
+    firebase_operator_role: str = Field(
+        default="gradus:operator",
+        alias="FIREBASE_OPERATOR_ROLE",
+        min_length=1,
+        max_length=64,
     )
 
     # NoDecode keeps the settings source from json-parsing this before the
@@ -242,6 +258,10 @@ class Settings(BaseSettings):
                 == self.development_operator_auth_token.get_secret_value()
             ):
                 raise ValueError("development student and operator tokens must differ")
+        if self.auth_adapter == AuthAdapter.firebase and not self.firebase_project_id:
+            raise ValueError(
+                "FIREBASE_PROJECT_ID is required for firebase authentication"
+            )
         if self.environment == AppEnvironment.production and self.api_docs_enabled:
             raise ValueError("API documentation cannot be enabled in production")
         if "*" in self.cors_allowed_origins:

@@ -62,3 +62,12 @@ def test_api_does_not_reach_into_persistence_internals() -> None:
         "a router that names an ORM model has taken a persistence decision that "
         "belongs in the application layer\n" + "\n".join(offenders)
     )
+
+
+def test_the_identity_library_stays_behind_the_infrastructure_layer() -> None:
+    for layer in ("domain", "application", "api"):
+        _assert_no_import(
+            APP / layer,
+            "numer_identity",
+            because="only the auth adapter knows how a firebase token is verified",
+        )

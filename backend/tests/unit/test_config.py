@@ -9,6 +9,16 @@ from app.config import AppEnvironment, AuthAdapter, Settings
 from tests.conftest import settings
 
 
+def _load_production_example(monkeypatch: pytest.MonkeyPatch) -> None:
+    example = Path(__file__).parents[3] / "deploy" / "production.env.example"
+    for line in example.read_text().splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, _, value = stripped.partition("=")
+        monkeypatch.setenv(key, value)
+
+
 def test_environment_defaults_to_production(monkeypatch: pytest.MonkeyPatch) -> None:
     # an omitted APP_ENV must fail closed, never open a development path. the
     # variable is cleared because ci sets it, and a default is only a default
@@ -28,6 +38,11 @@ def test_development_auth_is_refused_in_production() -> None:
             DEVELOPMENT_AUTH_TOKEN="a-token",
             DEVELOPMENT_OPERATOR_AUTH_TOKEN="another-token",
         )
+
+
+def test_firebase_auth_requires_a_project_id() -> None:
+    with pytest.raises(PydanticValidationError, match="FIREBASE_PROJECT_ID"):
+        settings(AUTH_ADAPTER=AuthAdapter.firebase)
 
 
 def test_development_auth_requires_both_tokens() -> None:
@@ -226,29 +241,32 @@ def test_a_plain_http_endpoint_from_the_environment_is_still_refused(
         Settings.model_validate({})
 
 
+# the rollback adapter has to start from the same file with only these changed
+def test_the_production_example_still_starts_with_the_host_adapter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _load_production_example(monkeypatch)
+    monkeypatch.setenv("AUTH_ADAPTER", "host")
+    monkeypatch.setenv("HOST_JWT_ISSUER", "https://issuer.example")
+    monkeypatch.setenv("HOST_JWT_ALGORITHM", "HS256")
+    monkeypatch.setenv("HOST_JWT_SECRET", "s" * 40)
+
+    assert Settings.model_validate({}).host_auth_configured
+
+
 # the file a server copies must produce a service that starts. two deployments
 # crash-looped on values that were present but empty in exactly this file, and
 # nothing here exercised it because tests build settings from keywords instead
 def test_the_shipped_production_example_starts_the_service(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    example = Path(__file__).parents[3] / "deploy" / "production.env.example"
-    for line in example.read_text().splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-        key, _, value = stripped.partition("=")
-        monkeypatch.setenv(key, value)
+    _load_production_example(monkeypatch)
 
-    # the operator supplies these before preflight will pass; everything else
-    # is whatever the example ships, empty values included
-    monkeypatch.setenv("HOST_JWT_ISSUER", "https://issuer.example")
-    monkeypatch.setenv("HOST_JWT_ALGORITHM", "HS256")
-    monkeypatch.setenv("HOST_JWT_SECRET", "s" * 40)
-
+    # everything is whatever the example ships, empty values included
     built = Settings.model_validate({})
 
     assert built.environment is AppEnvironment.production
-    assert built.auth_adapter is AuthAdapter.host
+    assert built.auth_adapter is AuthAdapter.firebase
+    assert built.firebase_project_id
     assert built.cors_allowed_origins == []
     assert built.syllabus_base_url is None
