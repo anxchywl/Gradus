@@ -2,16 +2,26 @@
 // real account to arrive adopts what was written under it, once
 const String anonymousAccountId = 'local';
 
-// the feature never parses, refreshes, persists or judges this token
-class GradusSession {
-  const GradusSession({required this.accessToken, required this.accountId});
+// asked before every request and never kept, so a rotated token is picked up
+typedef GradusIdToken = Future<String> Function({bool forceRefresh});
 
-  final String accessToken;
+// the feature never parses, refreshes, persists or judges a token
+class GradusSession {
+  const GradusSession({
+    required this.idToken,
+    required this.accountId,
+    required this.onSessionExpired,
+  });
+
+  final GradusIdToken idToken;
 
   // storage keys use this, never the token, which must not reach disk
   final String accountId;
 
-  bool get isPresent => accessToken.isNotEmpty && accountId.isNotEmpty;
+  // true means the host has a new session and the request is worth repeating
+  final Future<bool> Function() onSessionExpired;
+
+  bool get isPresent => accountId.isNotEmpty;
 }
 
 // who draws the app bar and the surface behind the feature. a host that mounts

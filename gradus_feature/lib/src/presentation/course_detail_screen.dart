@@ -1,5 +1,5 @@
-import 'package:app_ui/app_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:numer_ui/compat.dart';
 
 import '../application/gradus_controller.dart';
 import '../config/gradus_scope.dart';
@@ -15,6 +15,7 @@ import 'course_form.dart';
 import 'gradus_formatting.dart';
 import 'gradus_responsive.dart';
 import 'gradus_widgets.dart';
+import 'scoped_sheet.dart';
 
 class CourseDetailScreen extends StatelessWidget {
   const CourseDetailScreen({super.key, required this.courseId});
@@ -36,20 +37,15 @@ class CourseDetailScreen extends StatelessWidget {
           toHundredths(existing?.weight ?? 0),
     );
 
-    final assignment = await showModalBottomSheet<Assignment>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      // mounted on the host overlay, so the delegate is installed again
-      builder: (_) => GradusStringsScope(
-        child: AssignmentForm(
-          courseId: course.id,
-          availableWeight: available,
-          existing: existing,
-          onDelete: existing == null
-              ? null
-              : () => _delete(context, controller, existing),
-        ),
+    final assignment = await showGradusFormSheet<Assignment>(
+      context,
+      form: (_) => AssignmentForm(
+        courseId: course.id,
+        availableWeight: available,
+        existing: existing,
+        onDelete: existing == null
+            ? null
+            : () => _delete(context, controller, existing),
       ),
     );
     if (assignment == null) return;
@@ -67,19 +63,15 @@ class CourseDetailScreen extends StatelessWidget {
     final semesters = controller.semesters;
     if (scale == null || semesters.isEmpty) return;
 
-    final next = await showModalBottomSheet<Course>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      builder: (_) => GradusStringsScope(
-        child: CourseForm(
-          scale: scale,
-          semesters: semesters,
-          initialSemesterId: course.semesterId,
-          existing: course,
-          // removing a course is done from the sheet that edits it
-          onDelete: () => _deleteCourse(context, controller, course),
-        ),
+    final next = await showGradusFormSheet<Course>(
+      context,
+      form: (_) => CourseForm(
+        scale: scale,
+        semesters: semesters,
+        initialSemesterId: course.semesterId,
+        existing: course,
+        // removing a course is done from the sheet that edits it
+        onDelete: () => _deleteCourse(context, controller, course),
       ),
     );
     if (next == null) return;
@@ -156,6 +148,7 @@ class CourseDetailScreen extends StatelessWidget {
               AppSliverAppBar(
                 // the name reads in the header; two lines of room so a long
                 // one is not cut down to an ellipsis
+                centerTitle: true,
                 toolbarHeight: AppSpacing.appBarHeight + AppSpacing.xl,
                 titleWidget: _CourseHeading(course: course),
                 leading: _CourseAction(
@@ -222,8 +215,8 @@ class CourseDetailScreen extends StatelessWidget {
                   Text(
                     strings.noAssignments,
                     textAlign: TextAlign.center,
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: AppColors.textSecondary,
+                    style: AppTextStyles.of(context).bodyMedium.copyWith(
+                      color: AppColors.of(context).textSecondary,
                     ),
                   )
                 else ...[
@@ -293,9 +286,9 @@ class _CourseHeading extends StatelessWidget {
         textAlign: TextAlign.center,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: AppTextStyles.titleMedium.copyWith(
-          color: gradusPrimaryText(context),
-        ),
+        style: AppTextStyles.of(
+          context,
+        ).titleMedium.copyWith(color: gradusPrimaryText(context)),
       ),
       if (course.code.isNotEmpty)
         Text(
@@ -303,9 +296,9 @@ class _CourseHeading extends StatelessWidget {
           textAlign: TextAlign.center,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: AppTextStyles.labelSmall.copyWith(
-            color: AppColors.textSecondary,
-          ),
+          style: AppTextStyles.of(
+            context,
+          ).labelSmall.copyWith(color: AppColors.of(context).textSecondary),
         ),
     ],
   );
@@ -328,12 +321,7 @@ class _CourseAction extends StatelessWidget {
     container: true,
     button: true,
     label: label,
-    child: AppIconButton(
-      icon: AppIcon(icon),
-      tooltip: label,
-      iconColor: gradusPrimaryText(context),
-      onPressed: onPressed,
-    ),
+    child: AppIconButton(icon: icon, tooltip: label, onPressed: onPressed),
   );
 }
 
@@ -375,17 +363,17 @@ class _CourseSummary extends StatelessWidget {
             Text(
               strings.currentGrade,
               textAlign: TextAlign.center,
-              style: AppTextStyles.labelMedium.copyWith(
-                color: AppColors.textSecondary,
+              style: AppTextStyles.of(context).labelMedium.copyWith(
+                color: AppColors.of(context).textSecondary,
               ),
             ),
             AppSpacing.verticalXs,
             Text(
               strings.percentValue(percentage),
               textAlign: TextAlign.center,
-              style: AppTextStyles.displaySmall.copyWith(
-                color: gradusPrimaryText(context),
-              ),
+              style: AppTextStyles.of(
+                context,
+              ).displaySmall.copyWith(color: gradusPrimaryText(context)),
             ),
           ],
           if (_exception(strings) case final note?) ...[
@@ -493,15 +481,15 @@ class _AssignmentRow extends StatelessWidget {
                   assignment.name,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.titleSmall.copyWith(
-                    color: gradusPrimaryText(context),
-                  ),
+                  style: AppTextStyles.of(
+                    context,
+                  ).titleSmall.copyWith(color: gradusPrimaryText(context)),
                 ),
                 AppSpacing.verticalXs,
                 Text(
                   strings.weightPercent(assignment.weight),
-                  style: AppTextStyles.labelSmall.copyWith(
-                    color: AppColors.textSecondary,
+                  style: AppTextStyles.of(context).labelSmall.copyWith(
+                    color: AppColors.of(context).textSecondary,
                   ),
                 ),
               ],
@@ -515,14 +503,14 @@ class _AssignmentRow extends StatelessWidget {
               children: [
                 Text(
                   strings.percentValue(assignment.percentage!),
-                  style: AppTextStyles.titleMedium.copyWith(
-                    color: gradusPrimaryText(context),
-                  ),
+                  style: AppTextStyles.of(
+                    context,
+                  ).titleMedium.copyWith(color: gradusPrimaryText(context)),
                 ),
                 Text(
                   formatAssignmentScore(strings, assignment),
-                  style: AppTextStyles.labelSmall.copyWith(
-                    color: AppColors.textSecondary,
+                  style: AppTextStyles.of(context).labelSmall.copyWith(
+                    color: AppColors.of(context).textSecondary,
                   ),
                 ),
               ],
