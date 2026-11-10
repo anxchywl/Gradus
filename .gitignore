@@ -34,7 +34,6 @@ coverage/
 gradus_feature/lib/src/l10n/generated/
 
 # only the application lockfile is committed; libraries resolve through it
-app_ui/pubspec.lock
 gradus_feature/pubspec.lock
 
 # tooling and os
