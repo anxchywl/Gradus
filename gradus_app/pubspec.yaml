@@ -14,8 +14,11 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  app_ui:
-    path: ../app_ui
+  numer_ui:
+    git:
+      url: https://github.com/anxchywl/NUmer.git
+      path: packages/numer_ui
+      ref: numer-ui-v0.1.0
   gradus_feature:
     path: ../gradus_feature
 
