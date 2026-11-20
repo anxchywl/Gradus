@@ -32,7 +32,7 @@ cd gradus_app && flutter run --dart-define=ENABLE_DEV_ACCESS=true
 ```
 
 ```bash
-./scripts/verify.sh    # the whole local gate, which is what CI runs
+./scripts/verify.sh    # CI's formatting, analysis, tests and coverage floors
 ```
 
 Build flags, settings and deployment are in

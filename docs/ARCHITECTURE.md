@@ -17,27 +17,20 @@ that changes has exactly one place to change.
 | [INFRASTRUCTURE.md](./INFRASTRUCTURE.md) | Toolchain, running, checks, secrets, builds, environments, CI, deployment, recovery |
 | [../AGENTS.md](../AGENTS.md) | Coding rules |
 
-## Why three Flutter packages
+## Flutter packages
 
-The one-way chain `gradus_app -> gradus_feature -> app_ui` is enforced by each
-package's pubspec rather than by convention: `app_ui` cannot reach the feature
+The one-way chain `gradus_app -> gradus_feature -> numer_ui` is enforced by each
+package's pubspec rather than by convention: `numer_ui` cannot reach the feature
 because it does not depend on it, and there is no arrangement of imports that
 would let it.
 
-`app_ui` was forked once from the Student Events project, deliberately and
-without a sync path back. The previous project vendored the same kit as a copy
-that was meant to stay untouched and it diverged anyway, undetected: seven files,
-an extra dependency, no version marker and nothing that would notice. A shared
-package would need a versioned artifact, a release process and an upgrade path
-for every consumer, none of which exists, so a fork is what was already
-happening and this says so. What was dropped at fork time was everything
-belonging to another product - fintech, jobs and gamification widgets, host
-auth inputs, a duplicate spacing scale - and what has changed since is an
-invisible progress track in the dark theme, one `AppMenu` in place of a bare
-`PopupMenuButton` per call site, and a readable `errorText` token to stop a fill
-colour being used as label text. The package and token names stay identical to
-the sibling projects so a future consolidation is a merge rather than a rewrite,
-and `app_ui/test/token_parity_test.dart` makes any further drift a visible diff.
+`numer_ui` is NUmer's design language: tokens, components and a `compat.dart`
+layer that keeps the widget names this feature was written against. It lives in
+the NUmer repository at `packages/numer_ui` and both packages here depend on it
+by git tag, so a change to it is made there and adopted by moving the tag.
+Nothing about GPA belongs in it. The colours come from the host's theme, which
+must be built with `NumerTheme.build`; the standalone host does that with an
+indigo seed.
 
 `gradus_app` is scaffolding. It exists so the feature can be run without a host and
 is not what ships: a release build of it refuses to open.
@@ -65,10 +58,18 @@ host application.
 
 ```dart
 GradusFeature(
-  session: GradusSession(accessToken: token, accountId: id),
+  session: GradusSession(
+    idToken: idToken,
+    accountId: id,
+    onSessionExpired: onSessionExpired,
+  ),
   dependencies: createLocalDependencies(
     accountId: id,
-    syllabus: createSyllabusImporter(baseUri: apiBase, accessToken: token),
+    syllabus: createSyllabusImporter(
+      baseUri: apiBase,
+      idToken: idToken,
+      onSessionExpired: onSessionExpired,
+    ),
   ),
   config: GradusConfig.remote(baseUri: apiBase),
   // the host already has an app bar and a surface; a second set nests
@@ -82,6 +83,9 @@ feature supplies its own `Scaffold` and names itself in an app bar.
 mounts the feature in a tab it has already titled. A course pushed onto the
 navigator keeps its own chrome either way, because a pushed route has no host
 tab around it.
+
+Whatever the chrome, the host theme comes from `NumerTheme.build`; the feature
+fails to build under any other.
 
 Two things a host owes the feature in that mode: a `Material` ancestor, which a
 `Scaffold` body already is, and `resizeToAvoidBottomInset: false` on that
@@ -147,24 +151,32 @@ caller that may opt into plain HTTP, and only to a backend on the same machine.
 The feature never creates a `MaterialApp`, never reads a locale of its own,
 never persists a token, and never asks anyone to sign in.
 
-The host supplies a token: any non-empty string the backend can exchange for an
-identity. The feature does not parse it, does not refresh it, and does not
-decide what it is allowed to do. **There is no role in this contract.** The
-standalone host can hold a student or an operator development session, and the
-difference is which token it sends; the backend decides what that token means.
+The host supplies a token provider, not a token. `idToken` is asked before every
+request and its answer is not kept; it returns any string the backend can
+exchange for an identity. On a `401` the feature calls `onSessionExpired` once:
+`true` repeats the same request once with a new token and the same idempotency
+key, while `false` or a second `401` ends in the ordinary failure. The feature
+does not parse a token, does not refresh it itself, and does not decide what it
+is allowed to do. **There is no role in this contract.** The standalone host can
+hold a student or an operator development session, and the difference is which
+token it sends; the backend decides what that token means.
+
+A host may bring its own storage: `TranscriptRepository`,
+`GradeScaleRepository` and `StaticGradeScaleRepository` are exported for a
+`GradusDependencies` built outside the package.
 
 ## State
 
 Flutter's own primitives only: `ChangeNotifier`, `AnimatedBuilder`, `setState`.
 No state-management package.
 
-The controller is owned by `GradusFeature`, which creates one per session and
-disposes it when the session changes; `GradusScope` is the `InheritedWidget` that
+The controller is owned by `GradusFeature`, which creates one per account and
+disposes it when the account changes; `GradusScope` is the `InheritedWidget` that
 exposes it, not the thing that builds it. That split matters: a scope that built
 its own controller would hand out a fresh, empty one every time anything above
-the feature rebuilt. `GradusScope` is keyed on the access token, so a new token
-remounts the subtree and state from one session cannot structurally survive into
-the next.
+the feature rebuilt. `GradusScope` is keyed on the account id, so a new account
+remounts the subtree and state from one account cannot structurally survive into
+the next. A rotated token changes neither, so what is loaded stays loaded.
 
 A route pushed onto the host's navigator builds outside the feature's subtree, so
 the course detail re-exposes the controller the mount already owns rather than
@@ -174,7 +186,7 @@ creating a second one.
 
 Three mechanisms, because one is not enough:
 
-1. **Scope lifetime.** A new token builds a new scope; the old controllers are
+1. **Scope lifetime.** A new account builds a new scope; the old controllers are
    disposed.
 2. **Generation counter.** A load captures it at the start and refuses to write
    its result if it moved, which discards a request that was already in flight
@@ -199,8 +211,8 @@ on a shared device inheriting a stranger's courses. An account that already has
 a transcript of its own adopts nothing, so a claim can never overwrite real
 data.
 
-`accountId` is supplied by the host **alongside** the token and is never derived
-from it. A token must not be written to disk, not even as part of a key.
+`accountId` is supplied by the host **alongside** the token provider and is never
+derived from a token. A token must not be written to disk, not even as part of a key.
 
 ## Localization
 
@@ -234,27 +246,27 @@ and a grid would pad every one of them out to the tallest.
 
 A sheet on a phone gives up most of its height the moment the on-screen keyboard
 arrives, and what is left is usually the wrong half. So every form runs focus
-mode, in `presentation/focus_mode.dart`, taken from Muto's sheets so the apps
-behave alike: while a field holds the keyboard, everything that is not that
-field folds away - heading, other fields, pickers, the gaps between them - and
-the sheet's actions give way to a single Back button that puts the keyboard away
-and brings the whole form back.
+mode, from `numer_ui`: while a field holds the keyboard, everything that is not
+that field folds away - heading, other fields, pickers, the gaps between them -
+and the sheet's actions give way to a single Done button that puts the keyboard
+away and brings the whole form back. The semester form has one field, so its own
+Save stays instead and only the rest folds.
 
 It keys on the keyboard being on screen, read from the view's insets, rather
 than on focus alone. A field can hold focus with no keyboard showing - a
 simulator with a hardware keyboard is the everyday case - and then there is no
 height to recover, so nothing folds.
 
-Two consequences of folding a field out of the tree rather than hiding it:
+Folding takes a field out of the tree rather than hiding it, so the keyboard's
+next-field key cannot find a node that is not mounted: each field names its
+successor and `moveTo` opens that fold before asking for focus.
 
-- The keyboard's next-field key cannot find a node that is not mounted, so each
-  field names its successor and `moveTo` opens that fold before asking for
-  focus.
-- A form that opens on its first field autofocuses once and never again, or that
-  field would take the keyboard back every time it unfolded.
+A folded field is also out of its `Form`, so `validate()` cannot see it. A form
+with several fields therefore offers only Done from inside focus mode, and the
+one-field form can save there because its field is the one still mounted.
 
-A folded field is also out of its `Form`, so `validate()` cannot see it. Nothing
-saves from inside focus mode for that reason: Back is the only action it offers.
+The sheets open on the root navigator, above the feature's scopes, so
+`showGradusFormSheet` re-exposes the strings and the controller to each form.
 
 ## Security boundaries
 
@@ -460,7 +472,6 @@ repository owner privately. Do not include secrets or real student data.
 | `gradus_feature/test/presentation` | Screens, forms, empty and error states, semantics labels, column counts and content widths at three viewport sizes |
 | `gradus_feature/test/boundaries` | Layer rules, single wiring point, no literal user-facing text |
 | `gradus_app/test` | The development gate is closed by default and carries no token |
-| `app_ui/test` | The token surface holds no product concept and no second scale; a progress track is visible on the surface it sits on; a menu groups destructive choices last and refuses a disabled one; a destructive label meets AA on the surface it sits on |
 | `backend/tests/unit` | Config guards, resolver behaviour, error envelope, body caps, header validation, role separation |
 | `backend/tests/boundaries` | Layer rules, by parsing imports |
 

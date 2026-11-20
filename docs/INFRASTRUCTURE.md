@@ -10,15 +10,14 @@ locked and committed; CI installs with `--frozen`. Only the application lockfile
 (`gradus_app/pubspec.lock`) is committed on the Flutter side; the library packages
 resolve through it.
 
-One backend dependency, `numer-identity`, comes from a tag of the public NUmer
-repository rather than a package index, so resolving it needs `git` and access to
-github.com. The image installs `git` in its build stage only; the stage that runs
-has none.
+Two dependencies come from tags of the public NUmer repository rather than a
+package index, so resolving them needs `git` and access to github.com:
+`numer-identity` for the backend and `numer_ui` for the Flutter packages. The
+image installs `git` in its build stage only; the stage that runs has none.
 
 ## Repository layout
 
 ```text
-app_ui/       shared presentation kit, forked once
 gradus_feature/  the embeddable feature
 gradus_app/      standalone host
 backend/      FastAPI service
@@ -80,7 +79,9 @@ a token it says so.
 
 ## Checks
 
-One command runs everything CI runs:
+One command runs the formatting, analysis, tests and coverage floors of CI. It
+does not run the Android build, shellcheck, the Docker build, gitleaks or the
+deployment validation:
 
 ```bash
 ./scripts/verify.sh
