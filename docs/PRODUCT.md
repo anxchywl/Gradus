@@ -2,40 +2,34 @@
 
 **Partly specified.** A student can organise courses into semesters, grade each
 course from assignments they enter by hand or fill a course in from its syllabus,
-and see a credit-weighted average, all stored on their own device. Reading a
+and see a credit-weighted average. Reading a
 syllabus is decided and built; importing from the registrar or from Moodle is
 still open decision 2 below.
 
-Nothing below is a decision. It records what is known, what is assumed, and what
-has to be answered before the first feature endpoint or screen is written. Do
-not treat an assumption here as a rule, and do not implement one without asking.
+The open decisions and assumptions below do not authorize implementation.
 
 ## What is known
 
-A GPA tool for university students, running on its own. It is packaged so it
-can be mounted inside a larger host application later; if it is, that host owns
-identity and this feature still never signs anyone in.
+A GPA tool for university students. NUmer opens GPA from Study, owns sign-in,
+and stores and syncs the grade, course and semester records. The standalone
+development app uses its own device-local preferences.
 
 Implemented: semesters, each holding courses; add, edit and delete a course with
 a code, title, credit weight and an optional letter chosen by hand; add, edit and
 delete assignments inside a course, each with a weight, a maximum score and a
 score that stays empty until the work is marked; a credit-weighted average that
-counts a letter the scale gives no points to as attempted credit only; semester
-and cumulative averages reported separately; an all-semesters view grouped by
-term; device-local persistence namespaced per account, carrying forward data
-written before semesters existed and data written before the host knew who the
-student was.
+excludes letters without quality points; semester and cumulative averages
+reported separately; and an all-semesters view grouped by term.
 
 ### Filling a course in from its syllabus
 
-A student adding a course can pick its syllabus instead of typing it, wherever
-the host that mounts the feature can issue a token the backend verifies. No host
-does yet, so today this is reachable from a development build only, and every
-other build simply does not offer it. The file is read on the server and comes
-back as a proposal: course code, title,
+A student adding a course can pick its syllabus when NUmer has a syllabus
+backend configured and can supply a token the backend verifies. Without a
+configured backend, the import control is hidden. The server reads the file
+and returns a proposal with the course code, title,
 credit value with the unit as printed, and one assignment per row of the
 assessment table with its weight. Nothing is applied on its own - the fields are
-filled in for the student to check, and nothing is stored until Save. The
+filled in for the student to check, and the transcript changes only on Save. The
 assignments it found are not listed in the form; they are reviewed on the course
 once it is saved, where each can be edited or removed like any other.
 
@@ -67,20 +61,19 @@ one course code.
 
 So the file is read on the server by a model. Which model is configuration
 rather than code - the provider and the model id are both settings, and four
-providers are supported. The default is free to run within its provider's rate
-limits, and reads the five cases in `backend/evals/` exactly: every field and
+providers are supported. The documented baseline for the default model reads
+the five cases in `backend/evals/` exactly: every field and
 every assessment row, on repeated runs. That is a real result on a small
 sample rather than a guarantee - four documents across two layouts, one of them
 read again as a Word conversion of itself - so a
-document unlike them is still an open question, and about a cent per import buys
-the answer for any candidate that replaces it.
+document unlike them still needs evaluation.
 
 The document is untrusted input in a prompt, and is treated as such: quoted
 between markers, declared as data rather than instructions, with no tools on the
 call and nothing the model returns allowed to select an identifier, a storage
 key, a semester or an endpoint. Every value comes back sanitised and
-range-checked on both sides. `pypdf` extracts the text on the server and only
-the text is sent - sending the PDF itself costs several times more for no gain.
+range-checked on both sides. The server extracts the text with `pypdf` for
+PDFs or `python-docx` for Word documents and sends only the text to the model.
 A syllabus may be a PDF or a Word document, since instructors hand out both.
 A scan cannot be imported whichever it arrives as: there is no OCR, and adding
 one would be a new decision. Rows are taken as the table states them, so a single
@@ -88,12 +81,13 @@ one would be a new decision. Rows are taken as the table states them, so a singl
 four the table never listed.
 
 Two things follow from spending money per call. Extraction is rate-limited per
-account and fails closed, and an idempotency key is required so a retried upload
-is not paid for twice.
+account and fails closed. The service requires an idempotency key so a retry
+can reuse a completed draft while it is cached.
 
 ### How a course reaches a grade
 
-One rule, in `domain/course_grade.dart`, used by every screen and by the average:
+The screens and average use the rule in
+`gradus_feature/lib/src/domain/course_grade.dart`:
 
 - An assignment scores `earned / maximum x 100`, and contributes
   `percentage x weight / 100` toward the final course grade.
@@ -107,8 +101,9 @@ One rule, in `domain/course_grade.dart`, used by every screen and by the average
   screen rather than absorbed silently.
 - `Max possible` is everything already banked plus full marks on every point of
   weight not yet marked, and carries its assumption next to it.
-- Marked work decides the letter; a letter chosen by hand stands when nothing is
-  marked. Which one is in use is shown, never inferred.
+- Marked work normally decides the letter. A manual letter is used when
+  nothing is marked, and a manual grade without quality points takes priority.
+  The screen indicates which source is in use.
 - Pass/fail and courses switched out of the GPA are described below.
 
 Averages display to two decimals and percentages to one. Nothing rounds before
@@ -118,10 +113,6 @@ it is displayed.
 
 - A student enters or imports courses, each with a title, a credit weight and a
   grade, and sees a credit-weighted average.
-- Some grades sit on a transcript without counting toward the average - pass,
-  fail-without-penalty, transfer credit. The scale marks such a letter with
-  `Grade.countsTowardGpa`, and `CourseGrade.weighsOnGpa` carries it through: the
-  credit is attempted, the quality points are not awarded.
 - An operator role exists in the authentication seam, distinct from a student.
   What an operator can actually do here is undecided.
 
@@ -160,10 +151,9 @@ Each of these changes what gets built. None should be guessed.
 
    Automated access to university systems with a student's own credentials is
    also an acceptable-use question for NU IT before it is a technical one.
-3. **Whether anything is stored server-side.** If a GPA is only ever computed
-   from data the student typed on one device, the backend reduces to nothing.
-   The current backend is a security spine with no persistence for exactly this
-   reason.
+3. **Whether Gradus needs its own persistent backend.** NUmer stores and syncs
+   its transcript records. The Gradus backend currently handles syllabus
+   extraction and has no persistent storage.
 4. **What an operator does.** Read aggregate statistics, correct a scale,
    nothing at all.
 5. **Which GPA definitions are needed.** Term and cumulative are implemented and
@@ -175,12 +165,6 @@ Each of these changes what gets built. None should be guessed.
    though it were a forecast. `Max possible` is a bound, not a prediction, and
    says so on screen. A target-driven projection - "what must I score to reach
    3.5" - is a different calculation and still undecided.
-7. **How a host would mount this** - a tab or a route - which decides whether
-   the feature keeps its own navigation. The chrome half of that is settled:
-   `GradusChrome.host` drops the feature's app bar and scaffold for a host that
-   has its own. What is still open is navigation, because a host that mounts the
-   feature in a tab and a host that pushes it as a route want the course detail
-   reached differently.
 
 ## The grade scale
 

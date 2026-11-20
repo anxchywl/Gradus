@@ -2,7 +2,7 @@
 
 A GPA tracker for university students. Organise courses into semesters, grade
 each one from assignments entered by hand or read out of the course syllabus,
-and see a credit-weighted average.
+and see a credit-weighted average. NUmer hosts Gradus as GPA in its Study tab.
 
 > **Work in progress.** The app runs and the grade rules are settled, but the
 > backend is a thin service rather than a finished one, and several parts named
@@ -21,21 +21,19 @@ and see a credit-weighted average.
 Flutter 3.38.5, Python 3.12, `uv`, Docker, and Android or iOS tooling. Web and
 desktop are not supported.
 
-```bash
-cp .env.example .env
-uv sync --project backend --extra dev
-uv run --project backend uvicorn app.main:create_app --factory --app-dir backend --reload --port 8000
-```
+To run the standalone sample, set `GRADUS_ACCESS_TOKEN` in your shell to a
+local development token, then run:
 
 ```bash
-cd gradus_app && flutter run --dart-define=ENABLE_DEV_ACCESS=true
+cd gradus_app && flutter run --dart-define=ENABLE_DEV_ACCESS=true \
+  --dart-define=GRADUS_ACCESS_TOKEN="$GRADUS_ACCESS_TOKEN"
 ```
 
 ```bash
 ./scripts/verify.sh    # CI's formatting, analysis, tests and coverage floors
 ```
 
-Build flags, settings and deployment are in
+Backend setup, build flags, settings and deployment are in
 [docs/INFRASTRUCTURE.md](docs/INFRASTRUCTURE.md).
 
 ## Documentation
@@ -54,10 +52,10 @@ Each document owns its subject once; nothing is repeated.
 
 - **Not finished.** Registrar and Moodle import, projections and scale selection
   are not built. [docs/PRODUCT.md](docs/PRODUCT.md) has the full list.
-- **Nothing is stored on a server.** A transcript lives on one device, so a
-  reinstall loses it.
-- **A syllabus is the one thing that leaves the device**, to be read by a model.
-  Nothing is stored, and the import card does not say so before the upload.
+- **Gradus has no transcript server.** NUmer manages GPA records and sync.
+  Standalone transcripts live in the device's preferences.
+- **Syllabus import uses the backend.** It sends extracted text to a model and
+  temporarily caches the resulting draft in memory.
 - **The grade scale is NU's**, and its cutoffs are faculty discretion, so a
   course may state its own and the letter would need correcting by hand.
 
