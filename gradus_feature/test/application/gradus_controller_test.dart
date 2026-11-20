@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gradus_feature/gradus_feature.dart';
 import 'package:gradus_feature/src/application/gradus_controller.dart';
-import 'package:gradus_feature/src/domain/repositories.dart';
 
 class _FakeTranscriptRepository implements TranscriptRepository {
   _FakeTranscriptRepository({Transcript? transcript, this.failure})
