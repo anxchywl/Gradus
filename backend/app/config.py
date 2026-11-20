@@ -42,7 +42,7 @@ class Settings(BaseSettings):
         default=AppEnvironment.production,
         alias="APP_ENV",
     )
-    auth_adapter: AuthAdapter = Field(default=AuthAdapter.host, alias="AUTH_ADAPTER")
+    auth_adapter: AuthAdapter = Field(alias="AUTH_ADAPTER")
 
     development_auth_token: SecretStr | None = Field(
         default=None,
@@ -196,6 +196,11 @@ class Settings(BaseSettings):
         alias="SYLLABUS_RATE_WINDOW_SECONDS",
         gt=0,
     )
+    syllabus_daily_extraction_budget: int = Field(
+        default=100,
+        alias="SYLLABUS_DAILY_EXTRACTION_BUDGET",
+        ge=1,
+    )
 
     default_page_size: int = Field(default=20, alias="DEFAULT_PAGE_SIZE", ge=1, le=100)
     maximum_page_size: int = Field(default=50, alias="MAXIMUM_PAGE_SIZE", ge=1, le=200)
@@ -241,9 +246,14 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def guard_development_features(self) -> Settings:
+        if (
+            self.environment == AppEnvironment.production
+            and self.auth_adapter != AuthAdapter.firebase
+        ):
+            raise ValueError(
+                f"{self.auth_adapter.value} authentication cannot run in production"
+            )
         if self.auth_adapter == AuthAdapter.development:
-            if self.environment == AppEnvironment.production:
-                raise ValueError("development authentication cannot run in production")
             if self.development_auth_token is None:
                 raise ValueError(
                     "DEVELOPMENT_AUTH_TOKEN is required for development authentication"

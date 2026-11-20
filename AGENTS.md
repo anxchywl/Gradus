@@ -97,8 +97,8 @@ and API documentation are refused at startup when `APP_ENV=production`. Never
 key such a guard on a log level, a debug flag or the presence of a variable.
 
 Production deployments select `AUTH_ADAPTER=firebase` to verify NUmer ID tokens
-with `numer_identity`. `AUTH_ADAPTER` still defaults to the legacy `host` JWT
-adapter, which production accepts as a rollback path.
+with `numer_identity`. `AUTH_ADAPTER` is required, and production accepts only
+`firebase`.
 
 No build that leaves a development machine may enable development access or
 carry a credential. A `--dart-define` is compiled into the binary and is
@@ -173,13 +173,6 @@ somewhere nobody looks and nobody updates. Write a body only when the change is
 genuinely unreadable without one, and keep it to a line or two.
 
 Prefer one commit that covers a change to several that each cover a piece of it.
-
-## Known debt
-
-- Production should refuse non-Firebase adapters before the Gradus redeploy
-  (NUmer `docs/numer2/USER_ACTIONS.md`, D-3). A separate task changes the
-  default in `backend/app/config.py` and the rollback test in
-  `backend/tests/unit/test_config.py`.
 
 ## What not to do
 

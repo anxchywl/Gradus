@@ -19,6 +19,9 @@ from app.domain.syllabus import (
     DocumentUnreadableError,
 )
 
+DOCX_MAX_EXPANDED_BYTES = 20 * 1024 * 1024
+DOCX_MAX_COMPRESSION_RATIO = 200
+
 
 # both libraries are synchronous and cpu-bound, so they run off the event loop
 class SyllabusDocumentReader:
@@ -30,11 +33,27 @@ class SyllabusDocumentReader:
         reader = self._read_pdf if kind is DocumentKind.pdf else self._read_docx
         return await to_thread.run_sync(reader, content)
 
-    # a page cap means nothing here: a docx has no pages until something lays it
-    # out, so the character cap is the only bound this side
     def _read_docx(self, content: bytes) -> str:
+        source = io.BytesIO(content)
         try:
-            document = docx.Document(io.BytesIO(content))
+            with zipfile.ZipFile(source) as archive:
+                members = archive.infolist()
+                if (
+                    sum(member.file_size for member in members)
+                    > DOCX_MAX_EXPANDED_BYTES
+                ):
+                    raise zipfile.BadZipFile(
+                        "Word archive exceeds the expanded size limit"
+                    )
+                if any(
+                    member.file_size > DOCX_MAX_COMPRESSION_RATIO * member.compress_size
+                    for member in members
+                ):
+                    raise zipfile.BadZipFile(
+                        "Word archive exceeds the compression ratio limit"
+                    )
+            source.seek(0)
+            document = docx.Document(source)
         except (OpcError, zipfile.BadZipFile, ValueError, KeyError) as error:
             raise DocumentUnreadableError(
                 "document_unreadable",

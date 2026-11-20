@@ -120,6 +120,13 @@ class FirebasePrincipalResolver:
                 "Authentication is temporarily unavailable.",
             ) from error
 
+        local_part, _, domain = (claims.email or "").partition("@")
+        if not local_part or domain.lower() != "nu.edu.kz":
+            raise UnauthorizedError(
+                "token_invalid",
+                "A verified university email is required.",
+            )
+
         return ExternalIdentity(
             external_issuer=claims.issuer,
             external_subject=claims.uid,

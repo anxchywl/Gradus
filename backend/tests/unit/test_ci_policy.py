@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import subprocess  # noqa: S404
 from pathlib import Path
 
 WORKFLOWS = Path(__file__).parents[3] / ".github" / "workflows"
@@ -16,6 +17,28 @@ def _workflows() -> list[Path]:
 
 def test_workflows_exist() -> None:
     assert _workflows()
+
+
+def test_production_preflight_refuses_host_auth(tmp_path: Path) -> None:
+    env_file = tmp_path / "production.env"
+    env_file.write_text(
+        "APP_ENV=production\n"
+        "AUTH_ADAPTER=host\n"
+        "HOST_JWT_ISSUER=test-issuer\n"
+        "HOST_JWT_PUBLIC_KEY=test-public-key\n"
+        "GRADUS_API_DOMAIN=test.invalid\n"
+    )
+    result = subprocess.run(  # noqa: S603
+        [str(WORKFLOWS.parents[1] / "deploy" / "preflight.sh")],
+        env={"ENV_FILE": str(env_file), "DEPLOYMENT_TARGET": "dedicated"},
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    assert result.stderr.strip() == "preflight: AUTH_ADAPTER must be firebase"
 
 
 def test_every_action_is_pinned_to_a_commit() -> None:

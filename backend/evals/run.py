@@ -175,6 +175,7 @@ async def main() -> None:
 
     settings = Settings(
         APP_ENV="development",
+        AUTH_ADAPTER="host",
         SYLLABUS_PROVIDER=arguments.provider,
         SYLLABUS_MODEL=arguments.model,
         SYLLABUS_API_KEY=key,

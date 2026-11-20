@@ -45,12 +45,12 @@ systems.
 |---|---|---|
 | `document_unsupported_type` | 422 | The bytes are neither a PDF nor a Word document |
 | `document_empty` | 422 | Nothing was uploaded |
-| `document_unreadable` | 422 | The header is right and the rest is not a document |
+| `document_unreadable` | 422 | The parser cannot read the file, or the Word archive exceeds 20 MiB expanded or 200:1 compression for any member |
 | `document_encrypted` | 422 | Password protected |
 | `document_has_no_text` | 422 | Nothing to read; a scanned PDF, and there is no OCR |
 | `document_too_large` | 413 | Larger than `SYLLABUS_DOCUMENT_MAX_BYTES` |
 | `idempotency_key_invalid` | 422 | Header missing or malformed |
-| `rate_limited` | 429 | Past the per-account allowance |
+| `rate_limited` | 429 | The per-account allowance or shared daily budget is exhausted |
 | `extraction_unavailable` | 503 | No API key configured, or the model call failed |
 
 ## Conventions every endpoint follows
@@ -65,17 +65,16 @@ systems.
   it is used only when it matches `^[A-Za-z0-9._-]{1,64}$`, and is otherwise
   replaced.
 - **Authentication.** `Authorization: Bearer <token>`. The token is resolved to
-  an identity by the configured adapter. Production deployments select
-  `firebase` and receive the host's Firebase ID token. Production also accepts
-  the deprecated `host` adapter for rollback. No
-  endpoint reads identity, role or ownership from a body, a query parameter or
-  any other header.
+  an identity by the configured adapter. In production, send a Firebase ID token
+  for a verified `@nu.edu.kz` email. Syllabus uploads require a well-formed
+  bearer header before the service reads the body. Identity, role and ownership
+  come from the resolved credential.
 
   | Code | Status | Means |
   |---|---|---|
-  | `token_missing` | 401 | No bearer token |
+  | `token_missing` | 401 | Missing or malformed bearer header |
   | `token_invalid` | 401 | The adapter does not accept the token |
-  | `host_auth_unconfigured` | 401 | The deprecated `host` adapter has no issuer or key |
+  | `host_auth_unconfigured` | 401 | The non-production `host` adapter has no issuer or key |
   | `auth_keys_unavailable` | 503 | The Firebase verification keys could not be fetched; the token was not judged |
 - **Caching.** Every `/api/` response is `Cache-Control: private, no-store`.
 

@@ -66,13 +66,23 @@ def _token(**overrides: Any) -> str:
 
 
 async def test_a_valid_token_resolves_to_the_firebase_account() -> None:
-    identity = await _resolver().resolve(_token())
+    identity = await _resolver().resolve(_token(email="student@NU.EDU.KZ"))
 
     assert identity.external_subject == UID
     assert identity.external_issuer == ISSUER
     assert identity.account_status is AccountStatus.active
     assert identity.display_name == "Test User"
     assert identity.is_operator is False
+
+
+@pytest.mark.parametrize(
+    "email", [None, "@nu.edu.kz", "student@example.com", "student@othernu.edu.kz"]
+)
+async def test_a_verified_university_email_is_required(email: str | None) -> None:
+    with pytest.raises(UnauthorizedError) as raised:
+        await _resolver().resolve(_token(email=email))
+
+    assert raised.value.code == "token_invalid"
 
 
 @pytest.mark.parametrize(

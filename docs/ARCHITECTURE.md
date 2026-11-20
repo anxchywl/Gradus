@@ -109,17 +109,17 @@ when there is no importer.
 
 ### Backend identity
 
-The intended production adapter is `firebase`. NUmer signs students in
+The only production adapter is `firebase`. NUmer signs students in
 with Firebase and supplies ID tokens through a provider. The backend verifies
 it with the shared `numer_identity` library, pinned by git tag: an RS256
 signature by one of Google's published keys, the issuer and audience of
-`FIREBASE_PROJECT_ID`, the timestamps and a verified email. Anonymous, custom
-and tenant sign-ins are refused. Firebase verification uses public keys and
-requires no Firebase service credential or private signing key.
+`FIREBASE_PROJECT_ID`, the timestamps and a verified `@nu.edu.kz` email.
+Anonymous, custom and tenant sign-ins are refused. Firebase verification uses
+public keys and requires no Firebase service credential or private signing key.
 
 | Setting | Value |
 |---|---|
-| `AUTH_ADAPTER` | `firebase` |
+| `AUTH_ADAPTER` | `firebase`, explicitly set |
 | `FIREBASE_PROJECT_ID` | required, with no default in code |
 | `FIREBASE_ROLES_CLAIM` | `numer_roles`, the default; a list of strings |
 | `FIREBASE_OPERATOR_ROLE` | `gradus:operator`, the default |
@@ -133,9 +133,9 @@ Google's keys are fetched when a token first needs them, never at startup, and
 cached. With no usable key the answer is `503`, not `401`: an outage says nothing
 about the token, so a host must not sign the student out over it.
 
-The `host` adapter, which verifies a JWT against one configured issuer and key
-(`HOST_JWT_*`), is deprecated. It is still the config default and production
-accepts it as the rollback adapter.
+The deprecated `host` adapter is available in non-production environments. It
+verifies a JWT against a configured issuer and key (`HOST_JWT_*`) and verifies
+the audience when `HOST_JWT_AUDIENCE` is set.
 
 Remote configuration requires HTTPS. The standalone debug host is the only
 caller that may opt into plain HTTP, and only to a backend on the same machine.
@@ -307,17 +307,19 @@ the tests named in it are the evidence.
 | 5 | CORS from config: no wildcard, no credentials, HTTPS in production | `backend/app/config.py`, `backend/app/main.py` | `backend/tests/unit/test_config.py::test_wildcard_cors_origin_is_refused` and the malformed-origin cases | Implemented |
 | 6 | Role comes from the resolved credential and is rechecked per endpoint | `backend/app/dependencies.py` | `backend/tests/unit/test_dependencies.py::test_a_client_cannot_claim_operator_status`, `::test_a_student_may_not_reach_an_operator_endpoint` | Implemented |
 | 7 | Development resolver is a separate class, constant-time compare | `backend/app/infrastructure/auth/resolvers.py` | `backend/tests/unit/test_auth.py` | Implemented |
-| 8 | Host resolver verifies a host token: signature, issuer, audience and expiry | `backend/app/infrastructure/auth/resolvers.py` | `backend/tests/unit/test_auth.py::test_host_resolver_accepts_a_token_the_issuer_signed` and the rejection cases | Implemented |
+| 8 | Non-production host resolver verifies signature, issuer, expiry and the audience when configured | `backend/app/infrastructure/auth/resolvers.py` | `backend/tests/unit/test_auth.py::test_host_resolver_accepts_a_token_the_issuer_signed` and the rejection cases | Implemented |
 | 8a | An unconfigured host resolver rejects every token rather than opening | `backend/app/infrastructure/auth/resolvers.py` | `backend/tests/unit/test_auth.py::test_host_resolver_rejects_every_token`, `::test_an_unconfigured_host_stays_closed_rather_than_open` | Implemented |
 | 8b | Signing algorithm allowlisted; key material must match its family | `backend/app/config.py` | `backend/tests/unit/test_config.py::test_an_unlisted_signing_algorithm_is_refused`, `::test_a_public_key_cannot_be_used_as_an_hmac_secret` | Implemented |
 | 8c | Operator status comes from a configured claim matching a configured value | `backend/app/infrastructure/auth/resolvers.py` | `backend/tests/unit/test_auth.py::test_a_token_cannot_claim_operator_status`, `::test_operator_status_comes_from_the_configured_claim` | Implemented |
-| 8d | Firebase resolver verifies the ID token: RS256 signature, issuer, audience, expiry and a verified email | `backend/app/infrastructure/auth/resolvers.py`, `numer_identity` | `backend/tests/unit/test_firebase_auth.py::test_a_valid_token_resolves_to_the_firebase_account`, `::test_a_token_that_cannot_be_trusted_is_refused`, `::test_a_forged_token_is_refused` | Implemented |
+| 8d | Firebase resolver verifies the ID token: RS256 signature, issuer, audience, expiry and a verified university email | `backend/app/infrastructure/auth/resolvers.py`, `numer_identity` | `backend/tests/unit/test_firebase_auth.py::test_a_verified_university_email_is_required`, `::test_a_token_that_cannot_be_trusted_is_refused`, `::test_a_forged_token_is_refused` | Implemented |
 | 8e | Unavailable verification keys refuse with `503`, never accept | `backend/app/infrastructure/auth/resolvers.py` | `backend/tests/unit/test_firebase_auth.py::test_unavailable_keys_are_an_outage_rather_than_a_verdict` | Implemented |
 | 8f | Firebase operator status comes only from the configured role in the roles list | `backend/app/infrastructure/auth/resolvers.py` | `backend/tests/unit/test_firebase_auth.py::test_the_operator_role_comes_from_the_roles_claim`, `::test_nothing_else_grants_the_operator_role` | Implemented |
 | 8g | The `firebase` adapter requires a project id | `backend/app/config.py`, `deploy/preflight.sh` | `backend/tests/unit/test_config.py::test_firebase_auth_requires_a_project_id`; preflight not yet automated | Implemented |
+| 8h | The adapter must be explicit, and production requires Firebase | `backend/app/config.py`, `deploy/preflight.sh` | `backend/tests/unit/test_config.py::test_the_auth_adapter_must_be_selected_explicitly`, `::test_host_auth_is_refused_in_production`, `backend/tests/unit/test_ci_policy.py::test_production_preflight_refuses_host_auth` | Implemented |
 | 9 | Structured error envelope; no internal detail escapes | `backend/app/api/errors.py` | `backend/tests/unit/test_app.py::test_an_unexpected_error_leaks_nothing` | Implemented |
 | 10 | Request ID validated on the way in, echoed on the way out | `backend/app/main.py` | `backend/tests/unit/test_app.py::test_a_hostile_request_id_is_replaced` | Implemented |
 | 11 | Body cap enforced by counting bytes, not the declared length | `backend/app/main.py` | `backend/tests/unit/test_app.py::test_an_understated_content_length_does_not_bypass_the_cap` | Implemented |
+| 11a | Uploads without a well-formed bearer header are refused before the body is read | `backend/app/main.py`, `backend/app/api/headers.py` | `backend/tests/unit/test_app.py::test_uploads_without_a_bearer_token_do_not_read_the_body` | Implemented |
 | 12 | Security headers; HSTS only in production | `backend/app/main.py` | `backend/tests/unit/test_app.py::test_security_headers_are_present`, `::test_hsts_only_in_production` | Implemented |
 | 13 | Idempotency and expected-version header validation | `backend/app/api/headers.py` | `backend/tests/unit/test_headers.py` | Header parsing implemented; syllabus draft reuse is covered below |
 | 14 | Layer boundaries enforced by import scanning | `backend/tests/boundaries/`, `gradus_feature/test/boundaries/` | those suites | Implemented |
@@ -329,8 +331,10 @@ the tests named in it are the evidence.
 | 20 | Container hardening: non-root, read-only, all capabilities dropped, memory capped | `backend/Dockerfile`, `docker/docker-compose.production.yml` | not yet automated | Implemented, unverified |
 | 20a | Deployment refuses a development mechanism, a credential or a dirty tree | `deploy/preflight.sh` | not yet automated | Implemented, unverified |
 | 21 | Per-account rate limit on syllabus extraction, failing closed | `backend/app/infrastructure/guards.py` | `backend/tests/unit/test_guards.py::test_a_caller_is_refused_once_the_allowance_is_spent`, `::test_a_limiter_that_cannot_decide_refuses_rather_than_allows` | Implemented, in process only |
+| 21a | Daily budget shared across accounts and charged before model extraction | `backend/app/application/syllabus_service.py`, `backend/app/infrastructure/guards.py` | `backend/tests/unit/test_syllabus_api.py::test_the_daily_budget_is_shared_across_accounts` | Implemented, in process only |
 | 22 | Backups and restore | - | - | **Not built**: nothing is stored server-side to back up. Required in the same commit as the first server-side write; the shape it takes is in INFRASTRUCTURE.md |
 | 23 | Uploaded document capped by size, pages and extracted characters | `backend/app/domain/syllabus.py`, `backend/app/infrastructure/syllabus/documents.py` | `backend/tests/unit/test_syllabus_domain.py`, `backend/tests/unit/test_syllabus_documents.py::test_extracted_text_is_capped` | Implemented |
+| 23a | Word archives checked for expanded size and member compression ratios before parsing | `backend/app/infrastructure/syllabus/documents.py` | `backend/tests/unit/test_syllabus_documents.py::test_a_word_archive_over_its_limits_is_refused_before_parsing` | Implemented |
 | 24 | A document is identified by its bytes, not its declared type | `backend/app/domain/syllabus.py` | `backend/tests/unit/test_syllabus_api.py::test_a_file_of_an_unsupported_type_is_refused` | Implemented |
 | 25 | Extracted text stripped of controls, bidi overrides and zero-width characters, on both sides | `backend/app/domain/syllabus.py`, `gradus_feature/lib/src/domain/syllabus.dart` | `backend/tests/unit/test_syllabus_domain.py`, `gradus_feature/test/domain/syllabus_test.dart` | Implemented |
 | 26 | Model output is data: no tools on the call, and nothing it returns names an id, a key or an endpoint | `backend/app/infrastructure/syllabus/extractor.py` | `backend/tests/unit/test_syllabus_extractor.py::test_the_document_is_quoted_rather_than_handed_over_as_instructions`, `::test_hostile_model_output_is_cleaned_before_it_leaves` | Implemented |
@@ -372,19 +376,15 @@ Read this before assuming the service is deployable.
 - **A Firebase token is trusted until it expires.** There is no revocation
   check, so a disabled or deleted account, and a removed role, keep working for
   up to an hour.
-- **Any verified account of the Firebase project may call the service.** The
-  email domain is not checked here, so who can register in that project decides
-  who has an extraction allowance.
 - **Gradus has no persistent backend storage.** NUmer owns transcript
   persistence and sync. The standalone host uses device preferences, so
   deleting its app data removes its copy. The Gradus readiness check reports
   process status without probing its external dependencies.
-- **Rate limiting and idempotency are per process.** Both hold their state in
-  memory in one replica. A second replica doubles the allowance and loses the
-  retry protection, so a shared store is a precondition for scaling horizontally
-  rather than an improvement to make later. The limiter fails closed: if it
-  cannot decide, it refuses. A retry can reuse a completed draft still in the
-  cache. Concurrent calls can both miss the cache.
+- **Limits and draft caching are per process.** Each replica has its own
+  per-account allowance, daily budget and cache. Scaling horizontally requires
+  a shared store to enforce the same limits and reuse drafts across replicas.
+  The limiter refuses when it cannot decide. A retry can reuse a completed
+  draft still in the cache. Concurrent calls can both miss the cache.
 - **A syllabus leaves the device.** The document is uploaded to this service and
   its text is sent to the configured model provider - Gemini by default - to be
   read. Syllabi are public course documents rather than student records and
@@ -436,12 +436,13 @@ Read this before assuming the service is deployable.
 |---|---|---|
 | Forged role or identity | Request bodies contain neither; both come from the resolved credential, and operator access is rechecked per endpoint | Automated tests use synthetic tokens; a revoked account or role lasts until the token expires |
 | A syllabus carrying instructions aimed at the model | The document is quoted as data with a system prompt that says so; the model is given no tools, and nothing it returns selects an identifier, a storage key, a semester or an endpoint; every returned value is sanitised and range-checked on both sides | A model can still be talked into a wrong extraction, which is why the student confirms the draft rather than it being applied |
-| A document that expands or never ends | Capped at three levels: bytes on the way in, pages read, and characters extracted; the read runs off the event loop | A pathological document can still spend the reader's time up to those caps |
+| A document that expands or never ends | Upload bytes, Word archive expansion, PDF pages and extracted characters are capped. Parsing runs off the event loop | Parsing can still consume resources within those caps |
 | A token forged by swapping its algorithm | The `firebase` adapter accepts RS256 only; the `host` adapter takes one algorithm from an allowlist that excludes `none`, and an HS secret and an asymmetric public key cannot be configured together | Depends on the issuer keeping its signing key secret |
 | Development access in a shipped build | Two defines, both defaulting to false, plus a CI-policy test asserting no workflow sets them | A local build can still enable them deliberately |
 | Credential baked into an artifact | No default token in source; a CI-policy test rejects any credential build define | Nothing stops a developer passing one by hand locally |
-| Development auth reaching production | Config refuses to construct when `APP_ENV=production` | Depends on the deployment actually setting `APP_ENV` |
-| Oversized or lying request bodies | Streamed byte counting, not the declared `Content-Length` | Syllabus extraction limits requests per account |
+| A legacy adapter reaching production | Production config and preflight require Firebase | The deployment must set `APP_ENV=production` |
+| Oversized or lying request bodies | Uploads need a well-formed bearer header before the service counts streamed bytes | Full token verification occurs after the bounded read |
+| Extraction spending across many accounts | Only verified university accounts may extract in production. The per-account limit and shared daily budget both apply | Each process has its own budget and resets it on restart |
 | Log and response leakage | Access logs off, fixed message for unhandled errors, validation details carry locations and types but no submitted values | No structured log shipping yet |
 | Malformed correlation identifiers | `X-Request-ID` is pattern-checked and replaced when it does not match | - |
 | Cross-origin abuse | Origins from config, validated, no wildcard, no credentials, HTTPS required in production | - |

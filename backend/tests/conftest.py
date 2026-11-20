@@ -8,6 +8,7 @@ from app.config import AppEnvironment, AuthAdapter, Settings
 
 BASE_ENV = {
     "APP_ENV": AppEnvironment.test,
+    "AUTH_ADAPTER": AuthAdapter.host,
 }
 
 

@@ -34,10 +34,9 @@ uv sync --project backend --extra dev
 uv run --project backend uvicorn app.main:create_app --factory --app-dir backend --reload --port 8000
 ```
 
-Run it from the repository root. Settings read `.env` from the working directory,
-and that is where the file lives; started from `backend/`, the service finds no
-`.env`, comes up as production with the host adapter and no syllabus key, and
-refuses every token.
+Run it from the repository root so the service can read `.env` from the working
+directory. Startup requires an explicit `AUTH_ADAPTER`. `APP_ENV` defaults to
+`production`.
 
 The app is built by a factory rather than at import, so importing
 `app.main` never requires a configured environment.
@@ -112,7 +111,7 @@ does not validate a deployed environment.
 
 The service reads `SYLLABUS_API_KEY` as a `SecretStr` from its environment.
 Without it, extraction is unavailable and the service still starts. The
-legacy rollback adapter may also use a JWT signing secret.
+non-production `host` adapter can use a JWT signing secret.
 
 Never in source, never in a build define, never in a log, never in a URL.
 `.env` is git-ignored; `.env.example` and `deploy/production.env.example` carry
@@ -202,10 +201,15 @@ development scaffolding.
 | Staging | `production` | `firebase` | disabled |
 | Production | `production` | `firebase` | disabled |
 
-When staging or production uses `firebase`, `deploy/preflight.sh` requires
-`FIREBASE_PROJECT_ID`. Preflight also accepts the deprecated `host` adapter
-with an issuer and a key for rollback. What each adapter verifies is under
-[backend identity](./ARCHITECTURE.md#backend-identity).
+Staging and production require `AUTH_ADAPTER=firebase` and
+`FIREBASE_PROJECT_ID`. Both the application and `deploy/preflight.sh` enforce
+these requirements. See [backend identity](./ARCHITECTURE.md#backend-identity).
+
+`SYLLABUS_DAILY_EXTRACTION_BUDGET` caps model extraction attempts across all
+accounts in one running process over a rolling 24-hour window. It defaults to
+100 and must be a positive integer. Completed drafts served from the cache and
+documents rejected before model extraction do not spend it. Restarting the
+process resets the budget.
 
 Firebase verification needs outbound HTTPS to fetch signing keys.
 
@@ -249,10 +253,10 @@ one key and one keyscan serve every repository on that host.
 Deployment expects a checkout at `DEPLOY_PATH`, a production environment file,
 and a reverse proxy configured for the service.
 
-To switch an installation from `host` to `firebase`, set `AUTH_ADAPTER=firebase`
-and `FIREBASE_PROJECT_ID` before deploying a release that supports Firebase.
-An image that predates Firebase support also needs its old adapter configuration
-restored on rollback. Automatic image rollback reuses the environment file.
+Before deploying, set `AUTH_ADAPTER=firebase` and `FIREBASE_PROJECT_ID` and
+remove legacy `HOST_JWT_*`, `HOST_SUBJECT_CLAIM` and `HOST_OPERATOR_*` entries
+from the production environment file. Automatic image rollback reuses that file,
+so the rollback image must support Firebase.
 
 `deploy/deploy.sh` detects a shared proxy container unless a deployment target
 is supplied. The shared-host override in `docker/docker-compose.shared-host.yml`

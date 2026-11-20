@@ -66,6 +66,10 @@ def create_syllabus_service(
             allowance=settings.syllabus_rate_limit,
             window_seconds=settings.syllabus_rate_window_seconds,
         ),
+        daily_budget=InMemoryRateLimiter(
+            allowance=settings.syllabus_daily_extraction_budget,
+            window_seconds=24 * 60 * 60,
+        ),
         drafts=InMemoryDraftStore(maximum_entries=512, ttl_seconds=900.0),
         maximum_document_bytes=settings.syllabus_document_max_bytes,
     )

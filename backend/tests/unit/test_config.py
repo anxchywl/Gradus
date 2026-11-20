@@ -25,7 +25,9 @@ def test_environment_defaults_to_production(monkeypatch: pytest.MonkeyPatch) -> 
     # when nothing else supplies the value
     monkeypatch.delenv("APP_ENV", raising=False)
 
-    built = Settings.model_validate({})
+    built = Settings.model_validate(
+        {"AUTH_ADAPTER": AuthAdapter.firebase, "FIREBASE_PROJECT_ID": "gradus-test"}
+    )
 
     assert built.environment is AppEnvironment.production
 
@@ -67,7 +69,12 @@ def test_api_documentation_is_refused_in_production() -> None:
     with pytest.raises(
         PydanticValidationError, match="cannot be enabled in production"
     ):
-        settings(APP_ENV=AppEnvironment.production, API_DOCS_ENABLED=True)
+        settings(
+            APP_ENV=AppEnvironment.production,
+            AUTH_ADAPTER=AuthAdapter.firebase,
+            FIREBASE_PROJECT_ID="gradus-test",
+            API_DOCS_ENABLED=True,
+        )
 
 
 def test_wildcard_cors_origin_is_refused() -> None:
@@ -94,6 +101,8 @@ def test_plain_http_cors_origin_is_refused_in_production() -> None:
     with pytest.raises(PydanticValidationError, match="HTTPS in production"):
         settings(
             APP_ENV=AppEnvironment.production,
+            AUTH_ADAPTER=AuthAdapter.firebase,
+            FIREBASE_PROJECT_ID="gradus-test",
             CORS_ALLOWED_ORIGINS="http://example.edu",
         )
 
@@ -195,7 +204,10 @@ def test_an_empty_origin_list_from_the_environment_starts_the_service(
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "")
 
-    assert Settings.model_validate({}).cors_allowed_origins == []
+    assert (
+        Settings.model_validate({"AUTH_ADAPTER": AuthAdapter.host}).cors_allowed_origins
+        == []
+    )
 
 
 def test_origins_from_the_environment_are_split_on_commas(
@@ -204,7 +216,7 @@ def test_origins_from_the_environment_are_split_on_commas(
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "https://a.example, https://b.example")
 
-    built = Settings.model_validate({})
+    built = Settings.model_validate({"AUTH_ADAPTER": AuthAdapter.host})
 
     assert built.cors_allowed_origins == ["https://a.example", "https://b.example"]
 
@@ -216,8 +228,8 @@ def test_a_wildcard_origin_from_the_environment_is_still_refused(
     monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "*")
 
     # the guard must hold on the path production takes, not only on keywords
-    with pytest.raises(PydanticValidationError):
-        Settings.model_validate({})
+    with pytest.raises(PydanticValidationError, match="wildcard CORS"):
+        Settings.model_validate({"AUTH_ADAPTER": AuthAdapter.host})
 
 
 def test_an_empty_model_endpoint_from_the_environment_means_no_override(
@@ -228,7 +240,10 @@ def test_an_empty_model_endpoint_from_the_environment_means_no_override(
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setenv("SYLLABUS_BASE_URL", "")
 
-    assert Settings.model_validate({}).syllabus_base_url is None
+    assert (
+        Settings.model_validate({"AUTH_ADAPTER": AuthAdapter.host}).syllabus_base_url
+        is None
+    )
 
 
 def test_a_plain_http_endpoint_from_the_environment_is_still_refused(
@@ -237,12 +252,11 @@ def test_a_plain_http_endpoint_from_the_environment_is_still_refused(
     monkeypatch.setenv("APP_ENV", "test")
     monkeypatch.setenv("SYLLABUS_BASE_URL", "http://models.example.com/v1")
 
-    with pytest.raises(PydanticValidationError):
-        Settings.model_validate({})
+    with pytest.raises(PydanticValidationError, match="must be https"):
+        Settings.model_validate({"AUTH_ADAPTER": AuthAdapter.host})
 
 
-# the rollback adapter has to start from the same file with only these changed
-def test_the_production_example_still_starts_with_the_host_adapter(
+def test_host_auth_is_refused_in_production(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _load_production_example(monkeypatch)
@@ -251,7 +265,28 @@ def test_the_production_example_still_starts_with_the_host_adapter(
     monkeypatch.setenv("HOST_JWT_ALGORITHM", "HS256")
     monkeypatch.setenv("HOST_JWT_SECRET", "s" * 40)
 
-    assert Settings.model_validate({}).host_auth_configured
+    with pytest.raises(
+        PydanticValidationError, match="host authentication cannot run in production"
+    ):
+        Settings.model_validate({})
+
+
+def test_the_auth_adapter_must_be_selected_explicitly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("AUTH_ADAPTER", raising=False)
+
+    with pytest.raises(PydanticValidationError, match="AUTH_ADAPTER"):
+        Settings.model_validate({})
+
+
+def test_the_daily_extraction_budget_has_a_positive_default() -> None:
+    assert settings().syllabus_daily_extraction_budget == 100
+
+    with pytest.raises(
+        PydanticValidationError, match="SYLLABUS_DAILY_EXTRACTION_BUDGET"
+    ):
+        settings(SYLLABUS_DAILY_EXTRACTION_BUDGET=0)
 
 
 # the file a server copies must produce a service that starts. two deployments

@@ -80,9 +80,9 @@ one would be a new decision. Rows are taken as the table states them, so a singl
 20% row whose notes read "5% each" stays one assignment rather than becoming
 four the table never listed.
 
-Two things follow from spending money per call. Extraction is rate-limited per
-account and fails closed. The service requires an idempotency key so a retry
-can reuse a completed draft while it is cached.
+Extraction has a per-account rate limit and a daily budget shared by all
+accounts. The service requires an idempotency key so a retry can reuse a
+completed draft while it is cached.
 
 ### How a course reaches a grade
 
