@@ -48,7 +48,7 @@ void main() {
       for (final package in const [
         'package:http/',
         'package:shared_preferences/',
-        'package:app_ui/',
+        'package:numer_ui/',
       ]) {
         _expectNoImportMatching(
           'lib/src/domain',

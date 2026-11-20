@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:app_ui/app_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,7 +7,9 @@ import 'package:gradus_feature/gradus_feature.dart';
 import 'package:gradus_feature/src/presentation/course_form.dart';
 import 'package:gradus_feature/src/presentation/gradus_responsive.dart';
 import 'package:gradus_feature/src/presentation/gradus_widgets.dart';
-import 'package:gradus_feature/src/domain/repositories.dart';
+import 'package:numer_ui/compat.dart';
+
+import '../support/host_theme.dart';
 
 class _FakeTranscriptRepository implements TranscriptRepository {
   _FakeTranscriptRepository({Transcript? transcript, this.shouldFail = false})
@@ -39,11 +40,17 @@ class _FakeScales implements GradeScaleRepository {
   Future<GradeScale> active() async => const FourPointScale();
 }
 
+GradusSession _session(String accountId) => GradusSession(
+  idToken: ({forceRefresh = false}) async => 'a-token',
+  accountId: accountId,
+  onSessionExpired: () async => false,
+);
+
 Widget _host({
   required TranscriptRepository repository,
   Locale locale = const Locale('en'),
   Brightness brightness = Brightness.light,
-  String token = 'a-token',
+  String accountId = 'student-1',
 }) => MaterialApp(
   locale: locale,
   supportedLocales: supportedGradusLocales,
@@ -52,9 +59,9 @@ Widget _host({
     GlobalWidgetsLocalizations.delegate,
     GlobalCupertinoLocalizations.delegate,
   ],
-  theme: ThemeData(brightness: brightness),
+  theme: hostTheme(brightness),
   home: GradusFeature(
-    session: GradusSession(accessToken: token, accountId: 'student-1'),
+    session: _session(accountId),
     dependencies: GradusDependencies(
       transcript: repository,
       scales: const _FakeScales(),
@@ -68,6 +75,7 @@ Widget _hostTab({
   required TranscriptRepository repository,
   GradusChrome chrome = GradusChrome.host,
 }) => MaterialApp(
+  theme: hostTheme(),
   supportedLocales: supportedGradusLocales,
   localizationsDelegates: const [
     GlobalMaterialLocalizations.delegate,
@@ -77,7 +85,7 @@ Widget _hostTab({
   home: Scaffold(
     appBar: AppBar(title: const Text('Superapp')),
     body: GradusFeature(
-      session: const GradusSession(accessToken: 'a-token', accountId: 'me'),
+      session: _session('me'),
       dependencies: GradusDependencies(
         transcript: repository,
         scales: const _FakeScales(),
@@ -258,7 +266,9 @@ void main() {
     await tester.pumpWidget(_host(repository: repository));
     await tester.pump();
 
-    expect(find.byType(CircularProgressIndicator), findsWidgets);
+    // the skeleton waits a moment so a quick load never flashes it
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(NumerSkeleton), findsOneWidget);
 
     repository.gate!.complete();
     await tester.pumpAndSettle();
@@ -314,18 +324,22 @@ void main() {
     expect(find.text('No semesters yet'), findsOneWidget);
   });
 
-  testWidgets('a new token rebuilds the scope so nothing survives', (
+  testWidgets('a new account rebuilds the scope so nothing survives', (
     tester,
   ) async {
     final repository = _FakeTranscriptRepository(
       transcript: _oneTerm([_course('1', 3)]),
     );
-    await tester.pumpWidget(_host(repository: repository, token: 'student'));
+    await tester.pumpWidget(
+      _host(repository: repository, accountId: 'student'),
+    );
     await tester.pumpAndSettle();
     expect(find.text('4.00'), findsWidgets);
 
     repository.transcript = Transcript.empty;
-    await tester.pumpWidget(_host(repository: repository, token: 'operator'));
+    await tester.pumpWidget(
+      _host(repository: repository, accountId: 'operator'),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('4.00'), findsNothing);
@@ -337,11 +351,9 @@ void main() {
     // a host may register no delegate of its own, so the feature scopes its own
     await tester.pumpWidget(
       MaterialApp(
+        theme: hostTheme(),
         home: GradusFeature(
-          session: const GradusSession(
-            accessToken: 'a-token',
-            accountId: 'student-1',
-          ),
+          session: _session('student-1'),
           dependencies: GradusDependencies(
             transcript: _FakeTranscriptRepository(),
             scales: const _FakeScales(),

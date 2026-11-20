@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gradus_feature/gradus_feature.dart' show GradusIdToken;
 import 'package:gradus_feature/src/data/http_syllabus_importer.dart';
 import 'package:gradus_feature/src/domain/errors.dart';
 import 'package:http/http.dart' as http;
@@ -21,11 +22,39 @@ String errorBody(String code) => jsonEncode({
 HttpSyllabusImporter importerFor(
   MockClient client, {
   List<int>? picked = const [],
+  GradusIdToken? idToken,
+  Future<bool> Function()? onSessionExpired,
 }) => HttpSyllabusImporter(
   baseUri: base,
-  accessToken: 'a-token',
+  idToken: idToken ?? ({forceRefresh = false}) async => 'a-token',
+  onSessionExpired: onSessionExpired ?? () async => false,
   client: client,
   pickFile: () async => picked != null && picked.isEmpty ? pdfBytes : picked,
+);
+
+// a host whose token rotates, answering a refusal the way the test says
+class _FakeSession {
+  _FakeSession({this.renews = true});
+
+  final bool renews;
+  int tokensAsked = 0;
+  int expirations = 0;
+
+  Future<String> idToken({bool forceRefresh = false}) async =>
+      'token-${++tokensAsked}';
+
+  Future<bool> onSessionExpired() async {
+    expirations++;
+    return renews;
+  }
+}
+
+final Matcher refusedAsUnavailable = throwsA(
+  isA<SyllabusImportFailure>().having(
+    (failure) => failure.problem,
+    'problem',
+    SyllabusImportProblem.unavailable,
+  ),
 );
 
 void main() {
@@ -279,5 +308,98 @@ void main() {
         ),
       ),
     );
+  });
+
+  group('session', () {
+    // each reply is served in turn, and every request is kept
+    MockClient replying(List<int> statuses, List<http.Request> seen) =>
+        MockClient((request) async {
+          seen.add(request);
+          final status = statuses[seen.length - 1];
+          return status == 200
+              ? http.Response(body({'code': 'MATH 273'}), 200)
+              : http.Response(errorBody('unauthorized'), status);
+        });
+
+    test('a token is asked for once per request and sent as bearer', () async {
+      final session = _FakeSession();
+      final seen = <http.Request>[];
+      final importer = importerFor(
+        replying([200, 200], seen),
+        idToken: session.idToken,
+      );
+
+      await importer.importFromFile();
+      await importer.importFromFile();
+
+      expect(session.tokensAsked, 2);
+      expect(seen.map((request) => request.headers['Authorization']), [
+        'Bearer token-1',
+        'Bearer token-2',
+      ]);
+    });
+
+    test('a renewed session repeats the same request once', () async {
+      final session = _FakeSession();
+      final seen = <http.Request>[];
+      final importer = importerFor(
+        replying([401, 200], seen),
+        idToken: session.idToken,
+        onSessionExpired: session.onSessionExpired,
+      );
+
+      final draft = await importer.importFromFile();
+
+      expect(draft!.code, 'MATH 273');
+      expect(session.expirations, 1);
+      expect(seen.map((request) => request.headers['Authorization']), [
+        'Bearer token-1',
+        'Bearer token-2',
+      ]);
+      expect(
+        seen.last.headers['Idempotency-Key'],
+        seen.first.headers['Idempotency-Key'],
+      );
+    });
+
+    test('a session that cannot be renewed sends nothing more', () async {
+      final session = _FakeSession(renews: false);
+      final seen = <http.Request>[];
+      final importer = importerFor(
+        replying([401], seen),
+        idToken: session.idToken,
+        onSessionExpired: session.onSessionExpired,
+      );
+
+      await expectLater(importer.importFromFile(), refusedAsUnavailable);
+      expect(seen, hasLength(1));
+      expect(session.expirations, 1);
+    });
+
+    test('a second refusal is not renewed again', () async {
+      final session = _FakeSession();
+      final seen = <http.Request>[];
+      final importer = importerFor(
+        replying([401, 401], seen),
+        idToken: session.idToken,
+        onSessionExpired: session.onSessionExpired,
+      );
+
+      await expectLater(importer.importFromFile(), refusedAsUnavailable);
+      expect(seen, hasLength(2));
+      expect(session.expirations, 1);
+    });
+
+    test('a token that cannot be had sends no request', () async {
+      final seen = <http.Request>[];
+      final importer = importerFor(
+        replying([200], seen),
+        idToken: ({forceRefresh = false}) async =>
+            throw Exception('signed out'),
+      );
+
+      await expectLater(importer.importFromFile(), refusedAsUnavailable);
+      expect(seen, isEmpty);
+    });
   });
 }
