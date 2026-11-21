@@ -82,6 +82,7 @@
   "importEncrypted": "Этот файл защищён паролем",
   "importNoText": "В этом файле нет текста; скан импортировать нельзя",
   "importRateLimited": "Слишком много импортов подряд. Повторите чуть позже.",
+  "importCampusAccountRequired": "Чтобы импортировать силлабус, войдите с подтверждённой почтой @nu.edu.kz.",
   "importUnavailable": "Сейчас не удалось прочитать силлабус",
   "importNetwork": "Нет связи с сервером Gradus",
   "importFieldCode": "код",

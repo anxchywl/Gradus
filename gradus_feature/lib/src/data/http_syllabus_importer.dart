@@ -130,6 +130,7 @@ class HttpSyllabusImporter implements SyllabusImporter {
       'document_too_large' => SyllabusImportProblem.tooLarge,
       'document_encrypted' => SyllabusImportProblem.encrypted,
       'document_has_no_text' => SyllabusImportProblem.noText,
+      'campus_account_required' => SyllabusImportProblem.campusAccountRequired,
       _ => SyllabusImportProblem.unavailable,
     };
   }

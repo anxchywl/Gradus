@@ -7,7 +7,11 @@ import openai
 
 from app.application.syllabus_service import SyllabusService
 from app.config import Settings, SyllabusProvider
-from app.infrastructure.guards import InMemoryDraftStore, InMemoryRateLimiter
+from app.infrastructure.guards import (
+    InMemoryDraftStore,
+    InMemoryExtractionBudget,
+    InMemoryRateLimiter,
+)
 from app.infrastructure.syllabus.clients import (
     AnthropicModelClient,
     OpenAICompatibleModelClient,
@@ -66,8 +70,9 @@ def create_syllabus_service(
             allowance=settings.syllabus_rate_limit,
             window_seconds=settings.syllabus_rate_window_seconds,
         ),
-        daily_budget=InMemoryRateLimiter(
-            allowance=settings.syllabus_daily_extraction_budget,
+        daily_budget=InMemoryExtractionBudget(
+            allowance=settings.syllabus_account_daily_extraction_budget,
+            shared_allowance=settings.syllabus_daily_extraction_budget,
             window_seconds=24 * 60 * 60,
         ),
         drafts=InMemoryDraftStore(maximum_entries=512, ttl_seconds=900.0),

@@ -361,6 +361,10 @@ class GradusLocalizationsKk extends GradusLocalizations {
   String get importRateLimited => 'Тым көп импорт. Сәлден соң қайталаңыз.';
 
   @override
+  String get importCampusAccountRequired =>
+      'Силлабусты импорттау үшін расталған @nu.edu.kz поштасымен кіріңіз.';
+
+  @override
   String get importUnavailable => 'Қазір силлабусты оқу мүмкін болмады';
 
   @override

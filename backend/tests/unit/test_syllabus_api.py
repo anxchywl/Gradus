@@ -1,19 +1,18 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.application.syllabus_service import SyllabusService
 from app.config import AuthAdapter
 from app.domain.syllabus import (
     AssessmentDraft,
     ExtractionUnavailableError,
     SyllabusDraft,
+    SyllabusExtractor,
 )
-from app.infrastructure.guards import InMemoryDraftStore, InMemoryRateLimiter
-from app.infrastructure.syllabus.documents import SyllabusDocumentReader
 from app.main import create_app
 from tests.conftest import settings
 from tests.syllabus_fixtures import syllabus_docx, text_pdf
@@ -21,6 +20,7 @@ from tests.syllabus_fixtures import syllabus_docx, text_pdf
 PATH = "/api/v1/syllabus-extractions"
 KEY = "an-idempotency-key-0001"
 STUDENT = {"Authorization": "Bearer student-token-value"}
+OPERATOR = {"Authorization": "Bearer operator-token-value"}
 
 
 # no test reaches the model: extraction is a fake, and a real call would both
@@ -53,7 +53,7 @@ class FailingExtractor:
 
 
 def _client(
-    extractor: object,
+    extractor: SyllabusExtractor,
     *,
     allowance: int = 20,
     daily_budget: int = 100,
@@ -64,31 +64,18 @@ def _client(
             AUTH_ADAPTER=AuthAdapter.development,
             DEVELOPMENT_AUTH_TOKEN="student-token-value",
             DEVELOPMENT_OPERATOR_AUTH_TOKEN="operator-token-value",
+            SYLLABUS_API_KEY="test-key" if configured else None,
+            SYLLABUS_RATE_LIMIT=allowance,
+            SYLLABUS_DAILY_EXTRACTION_BUDGET=daily_budget,
         )
     )
-    with TestClient(application, raise_server_exceptions=False) as client:
-        client.app.state.syllabus_service = (  # type: ignore[attr-defined]
-            SyllabusService(
-                reader=SyllabusDocumentReader(
-                    maximum_pages=60,
-                    maximum_characters=120_000,
-                ),
-                extractor=extractor,  # type: ignore[arg-type]
-                limiter=InMemoryRateLimiter(
-                    allowance=allowance,
-                    window_seconds=3_600,
-                ),
-                daily_budget=InMemoryRateLimiter(
-                    allowance=daily_budget,
-                    window_seconds=86_400,
-                ),
-                drafts=InMemoryDraftStore(maximum_entries=16, ttl_seconds=900),
-                maximum_document_bytes=4 * 1_024 * 1_024,
-            )
-            if configured
-            else None
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            "app.infrastructure.syllabus.ModelSyllabusExtractor",
+            lambda *args, **kwargs: extractor,
         )
-        yield client
+        with TestClient(application, raise_server_exceptions=False) as client:
+            yield client
 
 
 @pytest.fixture
@@ -215,13 +202,52 @@ def test_the_daily_budget_is_shared_across_accounts(extractor: FakeExtractor) ->
         assert _upload(client, content=b"invalid document").status_code == 422
         assert _upload(client).status_code == 200
         assert _upload(client).status_code == 200
-        refused = _upload(
-            client, headers={"Authorization": "Bearer operator-token-value"}
-        )
+        refused = _upload(client, headers=OPERATOR)
+
+        assert refused.status_code == 429
+        assert refused.json()["error"]["code"] == "daily_budget_exhausted"
+        assert extractor.calls == 1
+
+
+def test_one_account_can_only_spend_its_daily_allowance(
+    extractor: FakeExtractor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 0.0
+    monkeypatch.setattr(
+        "app.infrastructure.guards.time", SimpleNamespace(monotonic=lambda: now)
+    )
+    for client in _client(extractor, daily_budget=11):
+        for index in range(10):
+            assert _upload(client, key=f"student-extraction-{index}").status_code == 200
+
+        now = 3_601.0
+        refused = _upload(client, key="student-extraction-10")
 
         assert refused.status_code == 429
         assert refused.json()["error"]["code"] == "rate_limited"
-        assert extractor.calls == 1
+        assert _upload(client, headers=OPERATOR).status_code == 200
+        assert extractor.calls == 11
+
+        now = 86_401.0
+        assert _upload(client, key="student-extraction-10").status_code == 200
+        assert extractor.calls == 12
+
+
+def test_a_full_global_budget_does_not_spend_the_account_rate_limit(
+    extractor: FakeExtractor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 0.0
+    monkeypatch.setattr(
+        "app.infrastructure.guards.time", SimpleNamespace(monotonic=lambda: now)
+    )
+    for client in _client(extractor, allowance=1, daily_budget=1):
+        assert _upload(client).status_code == 200
+        now = 86_399.0
+        assert _upload(client, headers=OPERATOR).status_code == 429
+
+        now = 86_401.0
+        assert _upload(client, headers=OPERATOR).status_code == 200
+        assert extractor.calls == 2
 
 
 def test_an_unconfigured_service_refuses_rather_than_failing_open() -> None:

@@ -15,7 +15,7 @@ from numer_identity import (
 
 from app.config import AuthAdapter, Settings
 from app.domain.auth import AccountStatus, ExternalIdentity, TokenIdentityResolver
-from app.domain.errors import ServiceUnavailableError, UnauthorizedError
+from app.domain.errors import ForbiddenError, ServiceUnavailableError, UnauthorizedError
 
 
 # rejects every token on purpose, replace it rather than fall back to development
@@ -121,9 +121,9 @@ class FirebasePrincipalResolver:
             ) from error
 
         local_part, _, domain = (claims.email or "").partition("@")
-        if not local_part or domain.lower() != "nu.edu.kz":
-            raise UnauthorizedError(
-                "token_invalid",
+        if not claims.email_verified or not local_part or domain.lower() != "nu.edu.kz":
+            raise ForbiddenError(
+                "campus_account_required",
                 "A verified university email is required.",
             )
 
@@ -186,6 +186,7 @@ def create_firebase_resolver(
         project_id=settings.firebase_project_id,
         key_source=source,
         roles_claim=settings.firebase_roles_claim,
+        require_verified_email=False,
     )
 
     async def aclose() -> None:

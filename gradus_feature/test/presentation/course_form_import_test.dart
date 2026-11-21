@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gradus_feature/gradus_feature.dart';
+import 'package:gradus_feature/src/data/http_syllabus_importer.dart';
 import 'package:gradus_feature/src/l10n/gradus_strings.dart';
 import 'package:gradus_feature/src/presentation/course_form.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:numer_ui/compat.dart';
 
 import '../support/host_theme.dart';
@@ -25,8 +28,10 @@ const SyllabusDraft complete = SyllabusDraft(
 Widget host({
   Future<SyllabusDraft?> Function()? onImport,
   void Function(Course)? onSaved,
+  Locale? locale,
 }) => MaterialApp(
   theme: hostTheme(),
+  locale: locale,
   supportedLocales: supportedGradusLocales,
   localizationsDelegates: const [
     GlobalMaterialLocalizations.delegate,
@@ -354,6 +359,51 @@ void main() {
 
     expect(find.textContaining('no text to read'), findsOneWidget);
   });
+
+  const campusMessages = {
+    'en': 'To import a syllabus, sign in with a verified @nu.edu.kz account.',
+    'ru':
+        'Чтобы импортировать силлабус, войдите с подтверждённой почтой @nu.edu.kz.',
+    'kk': 'Силлабусты импорттау үшін расталған @nu.edu.kz поштасымен кіріңіз.',
+  };
+  for (final entry in campusMessages.entries) {
+    testWidgets(
+      'a campus refusal is shown in ${entry.key} without refreshing',
+      (tester) async {
+        var requests = 0;
+        var refreshes = 0;
+        final importer = HttpSyllabusImporter(
+          baseUri: Uri.parse('https://gradus.example.test/'),
+          idToken: ({forceRefresh = false}) async => 'a-token',
+          onSessionExpired: () async {
+            refreshes++;
+            return true;
+          },
+          client: MockClient((_) async {
+            requests++;
+            return http.Response(
+              '{"error":{"code":"campus_account_required"}}',
+              403,
+            );
+          }),
+          pickFile: () async => '%PDF-1.4 a syllabus'.codeUnits,
+        );
+        await tester.pumpWidget(
+          host(locale: Locale(entry.key), onImport: importer.importFromFile),
+        );
+        await openSheet(tester);
+        final strings = GradusStrings.of(
+          tester.element(find.byType(CourseForm)),
+        );
+        await tester.tap(find.text(strings.importFromSyllabus));
+        await tester.pumpAndSettle();
+
+        expect(requests, 1);
+        expect(refreshes, 0);
+        expect(find.text(entry.value), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets('a cancelled picker changes nothing', (tester) async {
     await tester.pumpWidget(host(onImport: () async => null));

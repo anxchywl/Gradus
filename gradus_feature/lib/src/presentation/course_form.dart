@@ -290,6 +290,8 @@ class _CourseFormState extends State<CourseForm> {
     SyllabusImportProblem.noText => strings.importNoText,
     SyllabusImportProblem.nothingFound => strings.importNothingFound,
     SyllabusImportProblem.rateLimited => strings.importRateLimited,
+    SyllabusImportProblem.campusAccountRequired =>
+      strings.importCampusAccountRequired,
     SyllabusImportProblem.unavailable => strings.importUnavailable,
     SyllabusImportProblem.network => strings.importNetwork,
   };

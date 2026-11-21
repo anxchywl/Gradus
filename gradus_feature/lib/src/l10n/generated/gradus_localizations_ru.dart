@@ -363,6 +363,10 @@ class GradusLocalizationsRu extends GradusLocalizations {
       'Слишком много импортов подряд. Повторите чуть позже.';
 
   @override
+  String get importCampusAccountRequired =>
+      'Чтобы импортировать силлабус, войдите с подтверждённой почтой @nu.edu.kz.';
+
+  @override
   String get importUnavailable => 'Сейчас не удалось прочитать силлабус';
 
   @override

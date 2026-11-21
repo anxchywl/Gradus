@@ -82,6 +82,7 @@
   "importEncrypted": "Бұл файл құпия сөзбен қорғалған",
   "importNoText": "Бұл файлда оқитын мәтін жоқ; сканды импорттау мүмкін емес",
   "importRateLimited": "Тым көп импорт. Сәлден соң қайталаңыз.",
+  "importCampusAccountRequired": "Силлабусты импорттау үшін расталған @nu.edu.kz поштасымен кіріңіз.",
   "importUnavailable": "Қазір силлабусты оқу мүмкін болмады",
   "importNetwork": "Gradus серверімен байланыс жоқ",
   "importFieldCode": "коды",

@@ -358,6 +358,10 @@ class GradusLocalizationsEn extends GradusLocalizations {
       'Too many imports just now. Try again shortly.';
 
   @override
+  String get importCampusAccountRequired =>
+      'To import a syllabus, sign in with a verified @nu.edu.kz account.';
+
+  @override
   String get importUnavailable => 'The syllabus could not be read right now';
 
   @override

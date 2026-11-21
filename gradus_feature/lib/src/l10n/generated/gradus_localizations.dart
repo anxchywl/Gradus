@@ -592,6 +592,12 @@ abstract class GradusLocalizations {
   /// **'Too many imports just now. Try again shortly.'**
   String get importRateLimited;
 
+  /// No description provided for @importCampusAccountRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'To import a syllabus, sign in with a verified @nu.edu.kz account.'**
+  String get importCampusAccountRequired;
+
   /// No description provided for @importUnavailable.
   ///
   /// In en, this message translates to:

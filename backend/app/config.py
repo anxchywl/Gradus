@@ -201,6 +201,11 @@ class Settings(BaseSettings):
         alias="SYLLABUS_DAILY_EXTRACTION_BUDGET",
         ge=1,
     )
+    syllabus_account_daily_extraction_budget: int = Field(
+        default=10,
+        alias="SYLLABUS_ACCOUNT_DAILY_EXTRACTION_BUDGET",
+        ge=1,
+    )
 
     default_page_size: int = Field(default=20, alias="DEFAULT_PAGE_SIZE", ge=1, le=100)
     maximum_page_size: int = Field(default=50, alias="MAXIMUM_PAGE_SIZE", ge=1, le=200)

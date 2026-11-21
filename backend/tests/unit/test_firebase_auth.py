@@ -20,7 +20,7 @@ from numer_identity.testing import (
 from app.config import AuthAdapter, Settings
 from app.dependencies import CurrentIdentity
 from app.domain.auth import AccountStatus, TokenIdentityResolver
-from app.domain.errors import ServiceUnavailableError, UnauthorizedError
+from app.domain.errors import ForbiddenError, ServiceUnavailableError, UnauthorizedError
 from app.infrastructure.auth import (
     create_firebase_resolver,
     create_principal_resolver,
@@ -76,13 +76,26 @@ async def test_a_valid_token_resolves_to_the_firebase_account() -> None:
 
 
 @pytest.mark.parametrize(
-    "email", [None, "@nu.edu.kz", "student@example.com", "student@othernu.edu.kz"]
+    "claims",
+    [
+        pytest.param({"email": None}, id="missing email"),
+        pytest.param({"email": "@nu.edu.kz"}, id="empty local part"),
+        pytest.param({"email": "student@example.com"}, id="non-campus email"),
+        pytest.param({"email": "student@othernu.edu.kz"}, id="different domain"),
+        pytest.param({"email_verified": False}, id="unverified email"),
+        pytest.param({"email_verified": "true"}, id="non-boolean verification"),
+        pytest.param(
+            {"email": "student@example.com", "numer_roles": ["gradus:operator"]},
+            id="non-campus operator",
+        ),
+    ],
 )
-async def test_a_verified_university_email_is_required(email: str | None) -> None:
-    with pytest.raises(UnauthorizedError) as raised:
-        await _resolver().resolve(_token(email=email))
+async def test_a_verified_university_email_is_required(claims: dict[str, Any]) -> None:
+    with pytest.raises(ForbiddenError) as raised:
+        await _resolver().resolve(_token(**claims))
 
-    assert raised.value.code == "token_invalid"
+    assert raised.value.status_code == 403
+    assert raised.value.code == "campus_account_required"
 
 
 @pytest.mark.parametrize(
@@ -94,7 +107,6 @@ async def test_a_verified_university_email_is_required(email: str | None) -> Non
             id="wrong issuer",
         ),
         pytest.param({"exp": int(time.time()) - 600}, id="expired"),
-        pytest.param({"email_verified": False}, id="unverified email"),
     ],
 )
 async def test_a_token_that_cannot_be_trusted_is_refused(
@@ -195,11 +207,17 @@ def test_a_route_authenticates_a_firebase_bearer_token() -> None:
             "/identity-probe",
             headers={"Authorization": f"Bearer {_token(aud='another-project')}"},
         )
+        forbidden = client.get(
+            "/identity-probe",
+            headers={"Authorization": f"Bearer {_token(email_verified=False)}"},
+        )
 
     assert accepted.status_code == 200
     assert accepted.json() == {"subject": UID}
     assert refused.status_code == 401
     assert refused.json()["error"]["code"] == "token_invalid"
+    assert forbidden.status_code == 403
+    assert forbidden.json()["error"]["code"] == "campus_account_required"
 
 
 def test_the_service_starts_without_fetching_keys() -> None:

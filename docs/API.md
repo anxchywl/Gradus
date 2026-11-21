@@ -50,7 +50,8 @@ systems.
 | `document_has_no_text` | 422 | Nothing to read; a scanned PDF, and there is no OCR |
 | `document_too_large` | 413 | Larger than `SYLLABUS_DOCUMENT_MAX_BYTES` |
 | `idempotency_key_invalid` | 422 | Header missing or malformed |
-| `rate_limited` | 429 | The per-account allowance or shared daily budget is exhausted |
+| `rate_limited` | 429 | The per-account rate limit or daily cap is exhausted |
+| `daily_budget_exhausted` | 429 | The shared daily extraction budget is exhausted |
 | `extraction_unavailable` | 503 | No API key configured, or the model call failed |
 
 ## Conventions every endpoint follows
@@ -74,6 +75,7 @@ systems.
   |---|---|---|
   | `token_missing` | 401 | Missing or malformed bearer header |
   | `token_invalid` | 401 | The adapter does not accept the token |
+  | `campus_account_required` | 403 | The Firebase token is valid, but lacks a verified `@nu.edu.kz` email |
   | `host_auth_unconfigured` | 401 | The non-production `host` adapter has no issuer or key |
   | `auth_keys_unavailable` | 503 | The Firebase verification keys could not be fetched; the token was not judged |
 - **Caching.** Every `/api/` response is `Cache-Control: private, no-store`.

@@ -198,6 +198,10 @@ class RateLimiter(Protocol):
     async def claim(self, key: str) -> None: ...
 
 
+class ExtractionBudget(RateLimiter, Protocol):
+    async def check_global(self) -> None: ...
+
+
 class DraftStore(Protocol):
     async def remembered(self, key: str) -> SyllabusDraft | None: ...
 

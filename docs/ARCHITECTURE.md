@@ -113,7 +113,8 @@ The only production adapter is `firebase`. NUmer signs students in
 with Firebase and supplies ID tokens through a provider. The backend verifies
 it with the shared `numer_identity` library, pinned by git tag: an RS256
 signature by one of Google's published keys, the issuer and audience of
-`FIREBASE_PROJECT_ID`, the timestamps and a verified `@nu.edu.kz` email.
+`FIREBASE_PROJECT_ID` and the timestamps. The resolver then requires a verified
+`@nu.edu.kz` email before it resolves an identity or grants operator access.
 Anonymous, custom and tenant sign-ins are refused. Firebase verification uses
 public keys and requires no Firebase service credential or private signing key.
 
@@ -331,7 +332,7 @@ the tests named in it are the evidence.
 | 20 | Container hardening: non-root, read-only, all capabilities dropped, memory capped | `backend/Dockerfile`, `docker/docker-compose.production.yml` | not yet automated | Implemented, unverified |
 | 20a | Deployment refuses a development mechanism, a credential or a dirty tree | `deploy/preflight.sh` | not yet automated | Implemented, unverified |
 | 21 | Per-account rate limit on syllabus extraction, failing closed | `backend/app/infrastructure/guards.py` | `backend/tests/unit/test_guards.py::test_a_caller_is_refused_once_the_allowance_is_spent`, `::test_a_limiter_that_cannot_decide_refuses_rather_than_allows` | Implemented, in process only |
-| 21a | Daily budget shared across accounts and charged before model extraction | `backend/app/application/syllabus_service.py`, `backend/app/infrastructure/guards.py` | `backend/tests/unit/test_syllabus_api.py::test_the_daily_budget_is_shared_across_accounts` | Implemented, in process only |
+| 21a | Shared and per-account daily budgets charged together before model extraction; a full shared budget is checked before the per-account rate limit | `backend/app/application/syllabus_service.py`, `backend/app/infrastructure/guards.py` | `backend/tests/unit/test_syllabus_api.py::test_the_daily_budget_is_shared_across_accounts`, `::test_one_account_can_only_spend_its_daily_allowance`, `::test_a_full_global_budget_does_not_spend_the_account_rate_limit` | Implemented, in process only |
 | 22 | Backups and restore | - | - | **Not built**: nothing is stored server-side to back up. Required in the same commit as the first server-side write; the shape it takes is in INFRASTRUCTURE.md |
 | 23 | Uploaded document capped by size, pages and extracted characters | `backend/app/domain/syllabus.py`, `backend/app/infrastructure/syllabus/documents.py` | `backend/tests/unit/test_syllabus_domain.py`, `backend/tests/unit/test_syllabus_documents.py::test_extracted_text_is_capped` | Implemented |
 | 23a | Word archives checked for expanded size and member compression ratios before parsing | `backend/app/infrastructure/syllabus/documents.py` | `backend/tests/unit/test_syllabus_documents.py::test_a_word_archive_over_its_limits_is_refused_before_parsing` | Implemented |
@@ -381,7 +382,7 @@ Read this before assuming the service is deployable.
   deleting its app data removes its copy. The Gradus readiness check reports
   process status without probing its external dependencies.
 - **Limits and draft caching are per process.** Each replica has its own
-  per-account allowance, daily budget and cache. Scaling horizontally requires
+  rate limits, daily budgets and cache. Scaling horizontally requires
   a shared store to enforce the same limits and reuse drafts across replicas.
   The limiter refuses when it cannot decide. A retry can reuse a completed
   draft still in the cache. Concurrent calls can both miss the cache.
@@ -442,7 +443,7 @@ Read this before assuming the service is deployable.
 | Credential baked into an artifact | No default token in source; a CI-policy test rejects any credential build define | Nothing stops a developer passing one by hand locally |
 | A legacy adapter reaching production | Production config and preflight require Firebase | The deployment must set `APP_ENV=production` |
 | Oversized or lying request bodies | Uploads need a well-formed bearer header before the service counts streamed bytes | Full token verification occurs after the bounded read |
-| Extraction spending across many accounts | Only verified university accounts may extract in production. The per-account limit and shared daily budget both apply | Each process has its own budget and resets it on restart |
+| Extraction spending across many accounts | Only verified university accounts may extract in production. The per-account rate limit and both daily budgets apply | Each process has its own budget counters and resets them on restart |
 | Log and response leakage | Access logs off, fixed message for unhandled errors, validation details carry locations and types but no submitted values | No structured log shipping yet |
 | Malformed correlation identifiers | `X-Request-ID` is pattern-checked and replaced when it does not match | - |
 | Cross-origin abuse | Origins from config, validated, no wildcard, no credentials, HTTPS required in production | - |

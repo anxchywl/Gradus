@@ -18,7 +18,7 @@ class InMemoryRateLimiter:
 
     async def claim(self, key: str) -> None:
         try:
-            self._claim(key)
+            self._claim(key, time.monotonic())
         except RateLimitedError:
             raise
         except Exception as error:
@@ -28,14 +28,16 @@ class InMemoryRateLimiter:
                 "Too many requests. Try again shortly.",
             ) from error
 
-    def _claim(self, key: str) -> None:
-        now = time.monotonic()
+    def _discard_expired(self, attempts: deque[float], now: float) -> None:
+        while attempts and now - attempts[0] > self._window:
+            attempts.popleft()
+
+    def _claim(self, key: str, now: float) -> None:
         attempts = self._seen.get(key)
         if attempts is None:
             attempts = deque()
             self._seen[key] = attempts
-        while attempts and now - attempts[0] > self._window:
-            attempts.popleft()
+        self._discard_expired(attempts, now)
         if len(attempts) >= self._allowance:
             raise RateLimitedError(
                 "rate_limited",
@@ -45,6 +47,32 @@ class InMemoryRateLimiter:
         self._seen.move_to_end(key)
         while len(self._seen) > self._maximum_keys:
             self._seen.popitem(last=False)
+
+
+class InMemoryExtractionBudget(InMemoryRateLimiter):
+    def __init__(
+        self, *, allowance: int, shared_allowance: int, window_seconds: float
+    ) -> None:
+        super().__init__(allowance=allowance, window_seconds=window_seconds)
+        self._shared_allowance = shared_allowance
+        self._maximum_keys = shared_allowance
+        self._shared_attempts: deque[float] = deque()
+
+    async def check_global(self) -> None:
+        self._check_global(time.monotonic())
+
+    def _check_global(self, now: float) -> None:
+        self._discard_expired(self._shared_attempts, now)
+        if len(self._shared_attempts) >= self._shared_allowance:
+            raise RateLimitedError(
+                "daily_budget_exhausted",
+                "The shared daily syllabus extraction budget is exhausted.",
+            )
+
+    def _claim(self, key: str, now: float) -> None:
+        self._check_global(now)
+        super()._claim(key, now)
+        self._shared_attempts.append(now)
 
 
 # a retried upload must not be paid for twice; this survives a retry, not a

@@ -198,18 +198,20 @@ development scaffolding.
 |---|---|---|---|
 | Local | `development` | `development` | optional |
 | CI | `test` | `development` | disabled |
-| Staging | `production` | `firebase` | disabled |
 | Production | `production` | `firebase` | disabled |
 
-Staging and production require `AUTH_ADAPTER=firebase` and
-`FIREBASE_PROJECT_ID`. Both the application and `deploy/preflight.sh` enforce
-these requirements. See [backend identity](./ARCHITECTURE.md#backend-identity).
+`APP_ENV=production` requires `AUTH_ADAPTER=firebase` and `FIREBASE_PROJECT_ID`.
+Production deployment preflight checks these settings as well. Run staging with
+`APP_ENV=production` to apply the same checks. Operators must sign in with a
+verified `@nu.edu.kz` account that has the configured operator role. See
+[backend identity](./ARCHITECTURE.md#backend-identity).
 
 `SYLLABUS_DAILY_EXTRACTION_BUDGET` caps model extraction attempts across all
-accounts in one running process over a rolling 24-hour window. It defaults to
-100 and must be a positive integer. Completed drafts served from the cache and
-documents rejected before model extraction do not spend it. Restarting the
-process resets the budget.
+accounts, and `SYLLABUS_ACCOUNT_DAILY_EXTRACTION_BUDGET` caps attempts per
+account. Both use a rolling 24-hour window, require positive integers, and
+default to 100 and 10 respectively. Cached drafts and documents rejected before
+model extraction spend neither budget. Both are in-memory soft caps. Each
+process has its own counters, which reset on restart.
 
 Firebase verification needs outbound HTTPS to fetch signing keys.
 

@@ -289,6 +289,15 @@ def test_the_daily_extraction_budget_has_a_positive_default() -> None:
         settings(SYLLABUS_DAILY_EXTRACTION_BUDGET=0)
 
 
+def test_the_account_daily_extraction_budget_has_a_positive_default() -> None:
+    assert settings().syllabus_account_daily_extraction_budget == 10
+
+    with pytest.raises(
+        PydanticValidationError, match="SYLLABUS_ACCOUNT_DAILY_EXTRACTION_BUDGET"
+    ):
+        settings(SYLLABUS_ACCOUNT_DAILY_EXTRACTION_BUDGET=0)
+
+
 # the file a server copies must produce a service that starts. two deployments
 # crash-looped on values that were present but empty in exactly this file, and
 # nothing here exercised it because tests build settings from keywords instead

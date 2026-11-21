@@ -35,6 +35,7 @@ enum SyllabusImportProblem {
   noText,
   nothingFound,
   rateLimited,
+  campusAccountRequired,
   unavailable,
   network,
 }

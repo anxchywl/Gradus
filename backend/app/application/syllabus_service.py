@@ -3,6 +3,7 @@ from __future__ import annotations
 from app.domain.syllabus import (
     DocumentReader,
     DraftStore,
+    ExtractionBudget,
     RateLimiter,
     SyllabusDraft,
     SyllabusExtractor,
@@ -17,7 +18,7 @@ class SyllabusService:
         reader: DocumentReader,
         extractor: SyllabusExtractor,
         limiter: RateLimiter,
-        daily_budget: RateLimiter,
+        daily_budget: ExtractionBudget,
         drafts: DraftStore,
         maximum_document_bytes: int,
     ) -> None:
@@ -42,15 +43,14 @@ class SyllabusService:
         if remembered is not None:
             return remembered
 
-        # the cheap checks come first: a limit that only applies after the
-        # expensive call has already been paid for protects nothing
+        await self._daily_budget.check_global()
         await self._limiter.claim(subject)
         content, kind = require_supported_document(
             content, maximum_bytes=self._maximum_document_bytes
         )
 
         text = await self._reader.read(content, kind)
-        await self._daily_budget.claim("global")
+        await self._daily_budget.claim(subject)
         draft = await self._extractor.extract(text)
         await self._drafts.remember(scoped_key, draft)
         return draft
