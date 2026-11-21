@@ -41,4 +41,5 @@ EXPOSE 8000
 # --factory: the app is built at startup, so importing the module never
 # requires a configured environment
 CMD [".venv/bin/uvicorn", "app.main:create_app", "--factory", \
-     "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+     "--host", "0.0.0.0", "--port", "8000", "--no-access-log", \
+     "--limit-concurrency", "64"]

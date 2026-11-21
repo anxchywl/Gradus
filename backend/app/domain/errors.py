@@ -48,6 +48,21 @@ class ConflictError(AppError):
     code = "conflict"
 
 
+class RequestTimeoutError(AppError):
+    status_code = 408
+    code = "request_timeout"
+
+
+class RequestTooLargeError(AppError):
+    status_code = 413
+    code = "request_body_too_large"
+
+
+class ServiceBusyError(AppError):
+    status_code = 429
+    code = "service_busy"
+
+
 class ServiceUnavailableError(AppError):
     status_code = 503
     code = "service_unavailable"

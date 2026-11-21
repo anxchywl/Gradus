@@ -215,6 +215,13 @@ default to 100 and 10 respectively. Cached drafts and documents rejected before
 model extraction spend neither budget. Both are in-memory soft caps. Each
 process has its own counters, which reset on restart.
 
+An upload stays in memory from its first byte to its answer, so
+`SYLLABUS_CONCURRENT_UPLOADS` (8) times `SYLLABUS_DOCUMENT_MAX_BYTES` is memory
+the container must have. The next upload is told to try again. A body has
+`REQUEST_BODY_TIMEOUT_SECONDS` (30) to arrive. uvicorn starts with
+`--limit-concurrency 64`, which counts idle connections and health checks too,
+so it stays well above the uploads.
+
 Firebase verification needs outbound HTTPS to fetch signing keys.
 
 ## Deployment

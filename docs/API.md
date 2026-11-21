@@ -50,6 +50,8 @@ systems.
 | `document_has_no_text` | 422 | Nothing to read; a scanned PDF, and there is no OCR |
 | `document_too_large` | 413 | Larger than `SYLLABUS_DOCUMENT_MAX_BYTES` |
 | `idempotency_key_invalid` | 422 | Header missing or malformed |
+| `service_busy` | 429 | Every place for an upload is taken; `Retry-After` says when to try again |
+| `request_timeout` | 408 | The body did not arrive within `REQUEST_BODY_TIMEOUT_SECONDS` |
 | `rate_limited` | 429 | The short-window per-account rate limit is exhausted |
 | `daily_limit` | 429 | The per-account daily extraction cap is exhausted |
 | `daily_budget_exhausted` | 429 | The shared daily extraction budget is exhausted |
@@ -68,8 +70,8 @@ systems.
   replaced.
 - **Authentication.** `Authorization: Bearer <token>`. The token is resolved to
   an identity by the configured adapter. In production, send a Firebase ID token
-  for a verified `@nu.edu.kz` email. Syllabus uploads require a well-formed
-  bearer header before the service reads the body. Identity, role and ownership
+  for a verified `@nu.edu.kz` email. The token of a syllabus
+  upload is verified before the service reads the body. Identity, role and ownership
   come from the resolved credential.
 
   | Code | Status | Means |

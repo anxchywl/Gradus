@@ -128,6 +128,12 @@ class Settings(BaseSettings):
         ge=1_024,
         le=10 * 1_024 * 1_024,
     )
+    request_body_timeout_seconds: float = Field(
+        default=30.0,
+        alias="REQUEST_BODY_TIMEOUT_SECONDS",
+        gt=0,
+        le=300,
+    )
     # syllabus extraction. with no key the endpoint refuses rather than the
     # service failing to start: health must stay answerable either way
     syllabus_api_key: SecretStr | None = Field(
@@ -172,6 +178,13 @@ class Settings(BaseSettings):
         alias="SYLLABUS_DOCUMENT_MAX_BYTES",
         ge=1_024,
         le=16 * 1_024 * 1_024,
+    )
+    # held from the first byte to the answer, at up to the size above each
+    syllabus_concurrent_uploads: int = Field(
+        default=8,
+        alias="SYLLABUS_CONCURRENT_UPLOADS",
+        ge=1,
+        le=64,
     )
     syllabus_document_max_pages: int = Field(
         default=60,

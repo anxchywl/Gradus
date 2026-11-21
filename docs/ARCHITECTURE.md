@@ -320,7 +320,8 @@ the tests named in it are the evidence.
 | 9 | Structured error envelope; no internal detail escapes | `backend/app/api/errors.py` | `backend/tests/unit/test_app.py::test_an_unexpected_error_leaks_nothing` | Implemented |
 | 10 | Request ID validated on the way in, echoed on the way out | `backend/app/main.py` | `backend/tests/unit/test_app.py::test_a_hostile_request_id_is_replaced` | Implemented |
 | 11 | Body cap enforced by counting bytes, not the declared length | `backend/app/main.py` | `backend/tests/unit/test_app.py::test_an_understated_content_length_does_not_bypass_the_cap` | Implemented |
-| 11a | Uploads without a well-formed bearer header are refused before the body is read | `backend/app/main.py`, `backend/app/api/headers.py` | `backend/tests/unit/test_app.py::test_uploads_without_a_bearer_token_do_not_read_the_body` | Implemented |
+| 11a | The token of an upload is verified before the body is read | `backend/app/main.py`, `backend/app/dependencies.py` | `backend/tests/unit/test_uploads.py::test_an_upload_without_a_valid_token_is_never_read` | Implemented |
+| 11b | Uploads held at once are counted, a body has a total time to arrive, and uvicorn caps connections | `backend/app/infrastructure/guards.py`, `backend/app/api/body.py`, `backend/Dockerfile`, `docker/docker-compose.production.yml` | `backend/tests/unit/test_uploads.py` | Implemented |
 | 12 | Security headers; HSTS only in production | `backend/app/main.py` | `backend/tests/unit/test_app.py::test_security_headers_are_present`, `::test_hsts_only_in_production` | Implemented |
 | 13 | Idempotency and expected-version header validation | `backend/app/api/headers.py` | `backend/tests/unit/test_headers.py` | Header parsing implemented; syllabus draft reuse is covered below |
 | 14 | Layer boundaries enforced by import scanning | `backend/tests/boundaries/`, `gradus_feature/test/boundaries/` | those suites | Implemented |
@@ -442,7 +443,7 @@ Read this before assuming the service is deployable.
 | Development access in a shipped build | Two defines, both defaulting to false, plus a CI-policy test asserting no workflow sets them | A local build can still enable them deliberately |
 | Credential baked into an artifact | No default token in source; a CI-policy test rejects any credential build define | Nothing stops a developer passing one by hand locally |
 | A legacy adapter reaching production | Production config and preflight require Firebase | The deployment must set `APP_ENV=production` |
-| Oversized or lying request bodies | Uploads need a well-formed bearer header before the service counts streamed bytes | Full token verification occurs after the bounded read |
+| Oversized, lying or unfinished request bodies | An upload is read only after its token is verified; bytes are counted as they arrive, within a total time, for a limited number of uploads at once | One account can take every upload place for as long as its bodies take to arrive |
 | Extraction spending across many accounts | Only verified university accounts may extract in production. The per-account rate limit and both daily budgets apply | Each process has its own budget counters and resets them on restart |
 | Log and response leakage | Access logs off, fixed message for unhandled errors, validation details carry locations and types but no submitted values | No structured log shipping yet |
 | Malformed correlation identifiers | `X-Request-ID` is pattern-checked and replaced when it does not match | - |

@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import time
 from collections import OrderedDict, deque
+from collections.abc import Iterator
+from contextlib import contextmanager
 
+from app.domain.errors import ServiceBusyError
 from app.domain.syllabus import RateLimitedError, SyllabusDraft
 
 
@@ -79,6 +82,27 @@ class InMemoryExtractionBudget(InMemoryRateLimiter):
                 "Daily syllabus import limit reached. Try again tomorrow.",
             ) from error
         self._shared_attempts.append(now)
+
+
+# an upload stays in memory until it is answered, so a count of them is a bound
+# on memory. nothing waits here: a caller that waited would hold a connection
+class UploadSlots:
+    def __init__(self, maximum: int) -> None:
+        self._free = maximum
+
+    @contextmanager
+    def hold(self) -> Iterator[None]:
+        if self._free <= 0:
+            raise ServiceBusyError(
+                "service_busy",
+                "Too many imports at once. Try again shortly.",
+                headers={"Retry-After": "5"},
+            )
+        self._free -= 1
+        try:
+            yield
+        finally:
+            self._free += 1
 
 
 # a retried upload must not be paid for twice; this survives a retry, not a
