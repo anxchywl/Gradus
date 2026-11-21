@@ -4,18 +4,18 @@ from typing import Annotated
 
 from fastapi import Depends, Header, Request
 
+from app.api.headers import require_bearer_token
 from app.domain.auth import AccountStatus, ExternalIdentity, TokenIdentityResolver
-from app.domain.errors import ForbiddenError, UnauthorizedError
+from app.domain.errors import ForbiddenError
 
 
 async def require_identity(
     request: Request,
     authorization: Annotated[str | None, Header()] = None,
 ) -> ExternalIdentity:
-    if not authorization or not authorization.startswith("Bearer "):
-        raise UnauthorizedError("token_missing", "Authentication is required.")
+    token = require_bearer_token(authorization)
     resolver: TokenIdentityResolver = request.app.state.principal_resolver
-    identity = await resolver.resolve(authorization.removeprefix("Bearer ").strip())
+    identity = await resolver.resolve(token)
     if identity.account_status is AccountStatus.suspended:
         raise ForbiddenError("account_suspended", "This account is suspended.")
     return identity

@@ -232,19 +232,6 @@
       }
     }
   },
-  "@creditsRatio": {
-    "description": "A stat value: how many credits count out of those attempted",
-    "placeholders": {
-      "quality": {
-        "type": "double",
-        "format": "decimalPattern"
-      },
-      "attempted": {
-        "type": "double",
-        "format": "decimalPattern"
-      }
-    }
-  },
   "importFromSyllabus": "Fill from syllabus",
   "@importFromSyllabus": {
     "description": "Heads the card that picks a syllabus and fills the course form"

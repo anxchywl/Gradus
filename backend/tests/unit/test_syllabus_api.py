@@ -56,6 +56,7 @@ def _client(
     extractor: object,
     *,
     allowance: int = 20,
+    daily_budget: int = 100,
     configured: bool = True,
 ) -> Iterator[TestClient]:
     application = create_app(
@@ -76,6 +77,10 @@ def _client(
                 limiter=InMemoryRateLimiter(
                     allowance=allowance,
                     window_seconds=3_600,
+                ),
+                daily_budget=InMemoryRateLimiter(
+                    allowance=daily_budget,
+                    window_seconds=86_400,
                 ),
                 drafts=InMemoryDraftStore(maximum_entries=16, ttl_seconds=900),
                 maximum_document_bytes=4 * 1_024 * 1_024,
@@ -203,6 +208,20 @@ def test_a_caller_past_the_allowance_is_refused(extractor: FakeExtractor) -> Non
 
         assert refused.status_code == 429
         assert refused.json()["error"]["code"] == "rate_limited"
+
+
+def test_the_daily_budget_is_shared_across_accounts(extractor: FakeExtractor) -> None:
+    for client in _client(extractor, daily_budget=1):
+        assert _upload(client, content=b"invalid document").status_code == 422
+        assert _upload(client).status_code == 200
+        assert _upload(client).status_code == 200
+        refused = _upload(
+            client, headers={"Authorization": "Bearer operator-token-value"}
+        )
+
+        assert refused.status_code == 429
+        assert refused.json()["error"]["code"] == "rate_limited"
+        assert extractor.calls == 1
 
 
 def test_an_unconfigured_service_refuses_rather_than_failing_open() -> None:

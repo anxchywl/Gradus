@@ -69,7 +69,6 @@
   "creditsCount": "{value} кредитов",
   "creditsNumber": "{value}",
   "creditsEarnedCount": "{value} кредитов получено",
-  "creditsRatio": "{quality} из {attempted}",
   "importFromSyllabus": "Заполнить из силлабуса",
   "importRunning": "Читаем силлабус",
   "importStillRunning": "Ещё читаем, это может занять время",

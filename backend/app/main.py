@@ -19,9 +19,16 @@ from app.api.errors import (
     handle_unexpected_error,
     handle_validation_error,
 )
+from app.api.headers import require_bearer_token
 from app.api.router import router
-from app.config import AppEnvironment, AuthAdapter, Settings, get_settings
-from app.domain.errors import AppError
+from app.config import (
+    SYLLABUS_EXTRACTION_PATH,
+    AppEnvironment,
+    AuthAdapter,
+    Settings,
+    get_settings,
+)
+from app.domain.errors import AppError, UnauthorizedError
 from app.infrastructure.auth import (
     create_firebase_resolver,
     create_principal_resolver,
@@ -94,8 +101,16 @@ def create_app(
         )
         request.state.request_id = request_id
 
-        if request.method in BODY_METHODS:
-            limit = active_settings.body_limit_for(request.url.path)
+        path = request.url.path
+        response: Response | None = None
+        if request.method == "POST" and path == SYLLABUS_EXTRACTION_PATH:
+            try:
+                require_bearer_token(request.headers.get("Authorization"))
+            except UnauthorizedError as error:
+                response = await handle_app_error(request, error)
+
+        if response is None and request.method in BODY_METHODS:
+            limit = active_settings.body_limit_for(path)
             content_length = request.headers.get("Content-Length")
             if (
                 content_length is not None
@@ -123,11 +138,12 @@ def create_app(
                 chunks.append(chunk)
             request._body = b"".join(chunks)  # noqa: SLF001
 
-        response = await call_next(request)
+        if response is None:
+            response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
-        if request.url.path.startswith("/api/"):
+        if path.startswith("/api/"):
             response.headers["Cache-Control"] = "private, no-store"
         if active_settings.environment == AppEnvironment.production:
             response.headers["Strict-Transport-Security"] = (

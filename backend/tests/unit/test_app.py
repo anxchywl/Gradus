@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+
 import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
 
-from app.config import AppEnvironment
+from app.config import SYLLABUS_EXTRACTION_PATH, AppEnvironment, AuthAdapter
 from app.domain.errors import NotFoundError
 from app.main import create_app
 from tests.conftest import settings
@@ -60,7 +63,13 @@ def test_api_responses_are_not_cached(client: TestClient) -> None:
 def test_hsts_only_in_production(client: TestClient) -> None:
     assert "Strict-Transport-Security" not in client.get("/health/live").headers
     production = TestClient(
-        create_app(settings(APP_ENV=AppEnvironment.production)),
+        create_app(
+            settings(
+                APP_ENV=AppEnvironment.production,
+                AUTH_ADAPTER=AuthAdapter.firebase,
+                FIREBASE_PROJECT_ID="gradus-test",
+            )
+        ),
         raise_server_exceptions=False,
     )
     assert "Strict-Transport-Security" in production.get("/health/live").headers
@@ -113,3 +122,31 @@ def test_an_understated_content_length_does_not_bypass_the_cap(
         headers={"Content-Length": "10"},
     )
     assert response.status_code in {400, 413}
+
+
+@pytest.mark.parametrize(
+    "authorization", [None, "Basic token", "Bearer", "Bearer ", "Bearer two tokens"]
+)
+async def test_uploads_without_a_bearer_token_do_not_read_the_body(
+    authorization: str | None,
+) -> None:
+    body_read = False
+
+    async def document() -> AsyncIterator[bytes]:
+        nonlocal body_read
+        body_read = True
+        yield b"an upload body"
+
+    transport = ASGITransport(app=create_app(settings()), raise_app_exceptions=False)
+    headers = {} if authorization is None else {"Authorization": authorization}
+    async with AsyncClient(transport=transport) as client:
+        response = await client.post(
+            f"http://testserver{SYLLABUS_EXTRACTION_PATH}",
+            headers=headers,
+            content=document(),
+        )
+
+    assert not body_read
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "token_missing"
+    assert response.headers["Cache-Control"] == "private, no-store"

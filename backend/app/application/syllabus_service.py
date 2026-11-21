@@ -17,12 +17,14 @@ class SyllabusService:
         reader: DocumentReader,
         extractor: SyllabusExtractor,
         limiter: RateLimiter,
+        daily_budget: RateLimiter,
         drafts: DraftStore,
         maximum_document_bytes: int,
     ) -> None:
         self._reader = reader
         self._extractor = extractor
         self._limiter = limiter
+        self._daily_budget = daily_budget
         self._drafts = drafts
         self._maximum_document_bytes = maximum_document_bytes
 
@@ -48,6 +50,7 @@ class SyllabusService:
         )
 
         text = await self._reader.read(content, kind)
+        await self._daily_budget.claim("global")
         draft = await self._extractor.extract(text)
         await self._drafts.remember(scoped_key, draft)
         return draft

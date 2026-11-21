@@ -6,19 +6,17 @@ Toolchain, running, checks, builds and environments. Architecture rationale is i
 ## Toolchain
 
 Python 3.12 with `uv`, Flutter 3.38.5, Docker with Compose. Dependencies are
-locked and committed; CI installs with `--frozen`. Only the application lockfile
-(`gradus_app/pubspec.lock`) is committed on the Flutter side; the library packages
-resolve through it.
+locked for the backend and standalone app. CI uses `--frozen` for the
+backend. Flutter resolves the feature separately and commits only the app
+lockfile, `gradus_app/pubspec.lock`.
 
-One backend dependency, `numer-identity`, comes from a tag of the public NUmer
-repository rather than a package index, so resolving it needs `git` and access to
-github.com. The image installs `git` in its build stage only; the stage that runs
-has none.
+Two dependencies come from the public NUmer repository by git tag:
+`numer-identity` for the backend and `numer_ui` for the Flutter packages.
+The backend image installs git in its build stage only.
 
 ## Repository layout
 
 ```text
-app_ui/       shared presentation kit, forked once
 gradus_feature/  the embeddable feature
 gradus_app/      standalone host
 backend/      FastAPI service
@@ -36,15 +34,15 @@ uv sync --project backend --extra dev
 uv run --project backend uvicorn app.main:create_app --factory --app-dir backend --reload --port 8000
 ```
 
-Run it from the repository root. Settings read `.env` from the working directory,
-and that is where the file lives; started from `backend/`, the service finds no
-`.env`, comes up as production with the host adapter and no syllabus key, and
-refuses every token.
+Run it from the repository root so the service can read `.env` from the working
+directory. Startup requires an explicit `AUTH_ADAPTER`. `APP_ENV` defaults to
+`production`.
 
 The app is built by a factory rather than at import, so importing
 `app.main` never requires a configured environment.
 
-For the standalone Flutter host, supply the development defines. They are build
+For the standalone Flutter host, set the example values in your shell before
+passing them as development defines. They are build
 arguments, not runtime variables, and never belong to a build that leaves this
 machine:
 
@@ -52,35 +50,35 @@ machine:
 cd gradus_app
 flutter run \
   --dart-define=ENABLE_DEV_ACCESS=true \
-  --dart-define=GRADUS_ACCESS_TOKEN="$DEVELOPMENT_AUTH_TOKEN" \
-  --dart-define=GRADUS_OPERATOR_ACCESS_TOKEN="$DEVELOPMENT_OPERATOR_AUTH_TOKEN" \
+  --dart-define=GRADUS_ACCESS_TOKEN="$GRADUS_ACCESS_TOKEN" \
+  --dart-define=GRADUS_OPERATOR_ACCESS_TOKEN="$GRADUS_OPERATOR_ACCESS_TOKEN" \
   --dart-define=GRADUS_BACKEND=remote \
-  --dart-define=GRADUS_API_BASE_URL=http://localhost:8000
+  --dart-define=GRADUS_API_BASE_URL="$GRADUS_API_BASE_URL"
 ```
 
 | Define | Default | Meaning |
 |---|---|---|
-| `ENABLE_DEV_ACCESS` | `false` | Opens the standalone host with a placeholder session |
+| `ENABLE_DEV_ACCESS` | `false` | Requests access to the standalone host |
 | `GRADUS_ACCESS_TOKEN` | none | Development student token, passed unchanged to the backend |
 | `GRADUS_OPERATOR_ACCESS_TOKEN` | none | Distinct development operator token |
-| `GRADUS_BACKEND` | `sample` | `sample` keeps everything on the device; `remote` enables syllabus import |
+| `GRADUS_BACKEND` | `sample` | Both modes store transcripts in device preferences; `remote` enables syllabus import |
 | `GRADUS_API_BASE_URL` | none | The backend `remote` reads syllabi through |
 
-Neither token has a default, so a build that forgets one fails closed rather
-than opening with a known credential. `GRADUS_API_BASE_URL` must be https unless
-it is a backend on this machine reached from a debug build. An Android emulator sees this machine as
-`10.0.2.2`, which that rule refuses, so forward the port with
-`adb reverse tcp:8000 tcp:8000` and keep `localhost`. A mistyped value shows a
-closed screen rather than quietly running without a backend.
+Neither token has a default. The selected role needs its own token, including
+in sample mode. Remote mode requires an HTTPS base URL, except that debug
+builds allow loopback HTTP. An Android emulator can use
+`adb reverse tcp:8000 tcp:8000` to reach a local backend through loopback.
+Invalid remote configuration closes the standalone host.
 
-Long-press anywhere to switch between the student and operator development
-sessions. That changes which token is sent; the backend decides what the token
-may do. Without `ENABLE_DEV_ACCESS` the host shows a closed screen, and without
-a token it says so.
+Long-press to switch between the student and operator development sessions.
+The backend resolves permissions from the selected token. Standalone access
+requires `ENABLE_DEV_ACCESS`, and release builds additionally require
+`ALLOW_STANDALONE_DEV_ACCESS`.
 
 ## Checks
 
-One command runs everything CI runs:
+One command runs the formatting, analysis, tests and coverage floors of CI. It
+omits the CI-only jobs listed below:
 
 ```bash
 ./scripts/verify.sh
@@ -92,33 +90,32 @@ One command runs everything CI runs:
 | Backend lint | `uv run --frozen ruff check app evals tests` |
 | Backend types | `uv run --frozen mypy app` |
 | Backend scan | `uv run --frozen bandit -q -r app` |
-| Backend tests | `uv run --frozen pytest --cov=app --cov-fail-under=90 -q` |
-| Localizations | `cd gradus_feature && flutter gen-l10n` |
+| Backend tests | `uv run --frozen pytest --cov=app --cov-report=term-missing --cov-fail-under=90 -q` |
+| Localizations | `cd gradus_feature && flutter pub get && flutter gen-l10n` |
 | Client format | `dart format --output=none --set-exit-if-changed lib test` |
 | Client analyze | `flutter analyze --no-pub --fatal-infos` |
-| Client tests | `flutter test --no-pub --coverage` |
+| Client tests | `flutter test --no-pub --coverage --reporter=failures-only` in the feature; `flutter test --no-pub --reporter=failures-only` in the app |
 | Client coverage | `./scripts/coverage_floor.sh gradus_feature/coverage/lcov.info 85` |
 
 CI additionally runs gitleaks over the full history, osv-scanner on both
-lockfiles, and a debug Android build. Both scanner binaries are checksum-verified
-before they run, and every action is pinned to a commit SHA;
+lockfiles, an Android debug build, ShellCheck, Compose validation and a Docker
+build. Both scanner binaries are checksum-verified before they run, and every
+action is pinned to a commit SHA;
 `backend/tests/unit/test_ci_policy.py` fails the build if either stops being
 true.
 
-Passing checks demonstrate only the covered behaviour. Nothing here has been
-exercised against a real database, a real host identity provider, or a deployed
-environment.
+The local verify uses fake model replies and synthetic identity tokens. It
+does not validate a deployed environment.
 
 ## Secrets
 
-`SYLLABUS_API_KEY` is the only credential this service holds. It lives in
-`.env.production` on the server as a `SecretStr`, is never compiled into a client
-build, and with it absent the extraction endpoint refuses rather than the service
-failing to start.
+The service reads `SYLLABUS_API_KEY` as a `SecretStr` from its environment.
+Without it, extraction is unavailable and the service still starts. The
+non-production `host` adapter can use a JWT signing secret.
 
 Never in source, never in a build define, never in a log, never in a URL.
 `.env` is git-ignored; `.env.example` and `deploy/production.env.example` carry
-names and empty placeholders only. gitleaks scans the full history on every CI
+setting names, example defaults and empty credential placeholders. gitleaks scans the full history on every CI
 run.
 
 Development tokens have no default value, for the reason given under
@@ -128,26 +125,24 @@ Development tokens have no default value, for the reason given under
 
 `SYLLABUS_PROVIDER` selects one of `anthropic`, `openai`, `gemini` or
 `deepseek`. The last three speak the same wire protocol, so they share one
-adapter and differ only by endpoint and model id; only the first has ever made
-a real call.
+adapter. The documented extraction baseline uses Gemini.
 
-Which one to use is an accuracy question, not a price question. At any plausible
-number of students the difference between the cheapest and the dearest option is
-tens of dollars a year, and what varies between them is whether they find the
-right assessment table in a document that buries it among four other tables.
-`backend/evals/` answers that question with measurements.
+`backend/evals/` measures whether a model extracts the assessment table and
+course fields correctly.
 
 ```bash
 cd backend
-SYLLABUS_API_KEY=... uv run python -m evals.run \
+SYLLABUS_API_KEY="$SYLLABUS_API_KEY" uv run python -m evals.run \
   --provider gemini --model gemini-3.1-flash-lite \
   --repeat 3 --price-in 0.25 --price-out 1.50
 ```
 
+Set `SYLLABUS_API_KEY` in your shell before running the evaluation.
+
 It runs the same reader, prompt and schema the service uses, so what it measures
 is the pipeline rather than a copy of it. Each case is one document:
-`evals/cases/<name>.json` holds the expected values, and the file it names sits in
-`evals/corpus/`, which is **not committed** - a syllabus carries an instructor's
+a JSON file in `backend/evals/cases/` holds the expected values, and the file
+it names sits in `backend/evals/corpus/`, which is **not committed** - a syllabus carries an instructor's
 name and contact details, and the expectations are enough to reproduce a run
 without it. A case whose document is absent is skipped rather than failed.
 
@@ -162,7 +157,7 @@ count, and a table whose rows were split or invented does not, even when the
 total still reaches 100. `--repeat` runs every case several times, since one
 sample of a model is an anecdote.
 
-This costs money on every run, so it is not part of `verify.sh` and CI never
+This costs money on every run, so it is not part of `scripts/verify.sh` and CI never
 runs it.
 
 ## Adding user-facing text
@@ -174,15 +169,16 @@ English first, then:
 cd gradus_feature && flutter gen-l10n
 ```
 
-Generated output is not committed. A string that exists in only one language is
+Commit the generated Dart output with the ARB changes. A string that exists in only one language is
 a build failure waiting to happen, and no literal user-facing text may appear
 outside the ARB files - a boundary test enforces that.
 
 ## Adding a repository
 
 Define the interface in `gradus_feature/lib/src/domain/repositories.dart`, implement
-it under `data/`, and wire it in `GradusScope`. Nothing above `data/` may name an
-implementation, and a boundary test fails the build if it does.
+it under `gradus_feature/lib/src/data/`, and wire it in
+`gradus_feature/lib/src/config/gradus_scope.dart`. Keep concrete implementations
+out of the application, domain and presentation layers.
 
 ## Builds
 
@@ -192,8 +188,8 @@ flutter build apk --debug
 flutter build apk --release
 ```
 
-A release build carries no development define and no token, so it refuses to
-open on its own. That is correct: what ships is the feature itself, not this
+The release command above supplies no development defines or token, so the
+standalone screen remains closed. That is correct: what ships is the feature itself, not this
 development scaffolding.
 
 ## Environments
@@ -205,14 +201,17 @@ development scaffolding.
 | Staging | `production` | `firebase` | disabled |
 | Production | `production` | `firebase` | disabled |
 
-Staging and production both require `FIREBASE_PROJECT_ID`, and
-`deploy/preflight.sh` refuses to ship without it. The `host` adapter is
-deprecated: preflight still accepts it, with an issuer and a key, as the rollback
-for one release. What each adapter verifies is under
-[backend identity](./ARCHITECTURE.md#backend-identity).
+Staging and production require `AUTH_ADAPTER=firebase` and
+`FIREBASE_PROJECT_ID`. Both the application and `deploy/preflight.sh` enforce
+these requirements. See [backend identity](./ARCHITECTURE.md#backend-identity).
 
-The service needs outbound https to googleapis.com to fetch the keys a Firebase
-token is verified with.
+`SYLLABUS_DAILY_EXTRACTION_BUDGET` caps model extraction attempts across all
+accounts in one running process over a rolling 24-hour window. It defaults to
+100 and must be a positive integer. Completed drafts served from the cache and
+documents rejected before model extraction do not spend it. Restarting the
+process resets the budget.
+
+Firebase verification needs outbound HTTPS to fetch signing keys.
 
 ## Deployment
 
@@ -225,20 +224,19 @@ is capped at 256 MiB and publishes no port of its own.
 A tag matching `v*.*.*` deploys; a push to `main` only validates. The `Deploy`
 workflow refuses before it touches anything if a secret is missing, if CI has
 not passed on that exact revision, or if the host key does not match, and
-`test_ci_policy.py` fails the build if any of those three guards is removed.
+`backend/tests/unit/test_ci_policy.py` fails the build if any of those three guards is removed.
 `workflow_dispatch` runs the same job without a new tag, which is how a rollback
 goes out.
 
 Deploying by hand does the same thing from the host itself:
 
 ```bash
-ENV_FILE=/path/to/.env.production ./deploy/deploy.sh
+ENV_FILE="$GRADUS_PRODUCTION_ENV_FILE" ./deploy/deploy.sh
 ```
 
 ### What a deployment needs before it can work
 
-Nothing here has been done, so the workflow will refuse at its first step. It is
-written down rather than discovered later.
+The deployment workflow expects the following repository settings.
 
 | Secret or variable | Where | What it is |
 |---|---|---|
@@ -252,33 +250,23 @@ written down rather than discovered later.
 The first four names match the ones the sibling projects already deploy with, so
 one key and one keyscan serve every repository on that host.
 
-On the host: the repository checked out at `DEPLOY_PATH`, a filled
-`.env.production` beside it, and a Caddy site block for the domain reverse
-proxying `gradus-backend-1:8000`.
+Deployment expects a checkout at `DEPLOY_PATH`, a production environment file,
+and a reverse proxy configured for the service.
 
-All of that is in place, and `v0.1.2` is deployed. It runs the `host` adapter
-with an issuer of this project's own: an HS256 secret held only in
-`.env.production`. Moving to `firebase` means setting `AUTH_ADAPTER=firebase` and
-`FIREBASE_PROJECT_ID` in that file before deploying a release that knows the
-adapter. Keep the `HOST_JWT_*` values for as long as the rollback is wanted:
-a release without the adapter, `v0.1.2` included, refuses to start with
-`AUTH_ADAPTER=firebase`, so going back to one means setting `AUTH_ADAPTER=host`
-too. The automatic image rollback reuses the same file, so it cannot restore such
-a release on its own.
+Before deploying, set `AUTH_ADAPTER=firebase` and `FIREBASE_PROJECT_ID` and
+remove legacy `HOST_JWT_*`, `HOST_SUBJECT_CLAIM` and `HOST_OPERATOR_*` entries
+from the production environment file. Automatic image rollback reuses that file,
+so the rollback image must support Firebase.
 
-`deploy.sh` detects whether another project's Caddy already owns 80 and 443. If
-it does, the service joins that proxy's network for ingress only through
-`docker/docker-compose.shared-host.yml`; if it does not, it publishes its own
-port. Preflight runs first and refuses a dirty tree, a non-production `APP_ENV`,
-a development adapter, a development token, enabled API documentation, a missing
-Firebase project id or, for the `host` adapter, a missing issuer or key, or a
-missing proxy network. A failed deployment restores the
-previous image.
+`deploy/deploy.sh` detects a shared proxy container unless a deployment target
+is supplied. The shared-host override in `docker/docker-compose.shared-host.yml`
+joins the external proxy network for ingress. Neither production Compose
+configuration publishes a host port. Preflight checks for a clean tree,
+production `APP_ENV`, disabled API docs, no development tokens, and valid
+settings for the selected adapter. The shared target also requires the proxy
+network. On failure after the new image is built, the deploy script attempts
+to restore the previous image if one exists.
 
-The proxy needs a site block for `GRADUS_API_DOMAIN` reverse-proxying
-`gradus-backend-1:8000`. The proxy that owns 80 and 443 on that host is the one
-the wished project runs, so the block belongs in that repository's
-`infra/caddy/Caddyfile.production`, beside the blocks it already serves.
 
 ## Not built yet
 
@@ -287,7 +275,7 @@ Deliberately absent, so nobody assumes otherwise:
 - **Images are built on the host rather than in CI**, so the artifact a
   deployment runs is not the artifact CI tested - only the revision is pinned,
   not the build.
-- **Rollback can restore a broken image.** `deploy.sh` remembers whichever image
+- **Rollback can restore a broken image.** `deploy/deploy.sh` remembers whichever image
   was running and puts it back on failure. When that image was itself failing,
   the rollback lands on a second failure rather than a working service, which is
   exactly what happened on the way to `v0.1.2`.

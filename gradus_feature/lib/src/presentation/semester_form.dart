@@ -1,9 +1,8 @@
-import 'package:app_ui/app_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:numer_ui/compat.dart';
 
 import '../domain/semester.dart';
 import '../l10n/gradus_strings.dart';
-import 'focus_mode.dart';
 import 'gradus_widgets.dart';
 
 enum _Field { name }
@@ -32,7 +31,7 @@ class SemesterForm extends StatefulWidget {
 
 class _SemesterFormState extends State<SemesterForm> {
   final _formKey = GlobalKey<FormState>();
-  final SheetFocusMode _focus = SheetFocusMode();
+  final NumerSheetFocusMode _focus = NumerSheetFocusMode();
   late final TextEditingController _name = TextEditingController(
     text: widget.existing?.name ?? '',
   );
@@ -73,82 +72,56 @@ class _SemesterFormState extends State<SemesterForm> {
   @override
   Widget build(BuildContext context) {
     final strings = GradusStrings.of(context);
+    // the buttons depend on the keyboard, so the form follows it as well
+    _focus.setKeyboardVisible(MediaQuery.viewInsetsOf(context).bottom > 0);
     return ListenableBuilder(
       listenable: _focus,
-      builder: (context, _) {
-        _focus.setKeyboardVisible(MediaQuery.viewInsetsOf(context).bottom > 0);
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
-          child: SingleChildScrollView(
-            padding: gradusSheetPadding(context),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  FocusFold(
-                    hidden: _focus.hidesChrome,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        GradusSheetTitle(
-                          text: widget.existing == null
-                              ? strings.addSemester
-                              : strings.editSemester,
-                        ),
-                        AppSpacing.verticalDf,
-                      ],
-                    ),
-                  ),
-                  GradusField(
-                    label: strings.semesterName,
-                    child: TextFormField(
-                      controller: _name,
-                      focusNode: _focus.nodeFor(_Field.name),
-                      textInputAction: TextInputAction.done,
-                      onFieldSubmitted: (_) => _submit(),
-                      validator: (value) => (value ?? '').trim().isEmpty
-                          ? strings.semesterNameRequired
-                          : null,
-                    ),
-                  ),
-                  AppSpacing.verticalXl,
-                  FocusModeActions(
-                    isTyping: _focus.isTyping,
-                    doneLabel: strings.done,
-                    onDone: _focus.release,
-                    actions: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        GradusFormActions(
-                          primaryLabel: strings.save,
-                          onPrimary: _submit,
-                          secondaryLabel: widget.onDelete == null
-                              ? null
-                              : strings.delete,
-                          onSecondary: widget.onDelete == null
-                              ? null
-                              : _dismiss,
-                          isSecondaryDestructive: true,
-                          isSecondaryEnabled:
-                              widget.onDelete == null || widget.canDelete,
-                        ),
-                        if (widget.onDelete != null && !widget.canDelete) ...[
-                          AppSpacing.verticalSm,
-                          GradusNote(text: strings.deleteSemesterBlocked),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+      builder: (context, _) => NumerSheetBody(
+        title: widget.existing == null
+            ? strings.addSemester
+            : strings.editSemester,
+        focusMode: _focus,
+        // one field, so its own submit button stays while typing
+        primaryAction: _actions(strings),
+        builder: (context) => Form(
+          key: _formKey,
+          child: GradusField(
+            label: strings.semesterName,
+            child: TextFormField(
+              controller: _name,
+              focusNode: _focus.nodeFor(_Field.name),
+              textInputAction: TextInputAction.done,
+              onFieldSubmitted: (_) => _submit(),
+              validator: (value) => (value ?? '').trim().isEmpty
+                  ? strings.semesterNameRequired
+                  : null,
             ),
           ),
-        );
-      },
+        ),
+      ),
+    );
+  }
+
+  // deleting is not what the keyboard is for, so it folds with the rest
+  Widget _actions(GradusStrings strings) {
+    final offersDelete = widget.onDelete != null && !_focus.isTyping;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GradusFormActions(
+          primaryLabel: strings.save,
+          onPrimary: _submit,
+          secondaryLabel: offersDelete ? strings.delete : null,
+          onSecondary: offersDelete ? _dismiss : null,
+          isSecondaryDestructive: true,
+          isSecondaryEnabled: widget.canDelete,
+        ),
+        if (offersDelete && !widget.canDelete) ...[
+          AppSpacing.verticalSm,
+          GradusNote(text: strings.deleteSemesterBlocked),
+        ],
+      ],
     );
   }
 }

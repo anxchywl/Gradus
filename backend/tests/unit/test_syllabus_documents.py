@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from zipfile import ZipFile, ZipInfo
+
 import pytest
 
 from app.domain.syllabus import (
@@ -62,6 +64,40 @@ async def test_text_is_read_out_of_a_word_document() -> None:
 
     assert "MATH 162 Calculus II" in text
     assert "Credits (ECTS): 8 ECTS" in text
+
+
+@pytest.mark.parametrize(
+    "sizes",
+    [
+        pytest.param([(11 * 1024 * 1024, 100_000)] * 2, id="expanded total"),
+        pytest.param([(210_000, 1_000)], id="member compression ratio"),
+        pytest.param([(1, 0)], id="nonempty member without compressed bytes"),
+    ],
+)
+async def test_a_word_archive_over_its_limits_is_refused_before_parsing(
+    monkeypatch: pytest.MonkeyPatch,
+    sizes: list[tuple[int, int]],
+) -> None:
+    content = syllabus_docx(["Course syllabus"])
+    members = []
+    for index, (file_size, compress_size) in enumerate(sizes):
+        member = ZipInfo(f"part-{index}.xml")
+        member.file_size = file_size
+        member.compress_size = compress_size
+        members.append(member)
+
+    def unexpected_parse(*args: object, **kwargs: object) -> None:
+        pytest.fail("an archive outside the limits reached the Word parser")
+
+    monkeypatch.setattr(ZipFile, "infolist", lambda archive: members)
+    monkeypatch.setattr(
+        "app.infrastructure.syllabus.documents.docx.Document", unexpected_parse
+    )
+
+    with pytest.raises(DocumentUnreadableError) as raised:
+        await _reader().read(content, DocumentKind.docx)
+
+    assert raised.value.code == "document_unreadable"
 
 
 async def test_the_assessment_table_of_a_word_document_survives() -> None:

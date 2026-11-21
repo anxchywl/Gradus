@@ -2,10 +2,20 @@ from __future__ import annotations
 
 import re
 
-from app.domain.errors import ValidationError
+from app.domain.errors import UnauthorizedError, ValidationError
 
+BEARER_TOKEN_PATTERN = re.compile(
+    r"Bearer +([A-Za-z0-9._~+/-]+=*)[ \t]*", re.IGNORECASE | re.ASCII
+)
 IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{16,128}$")
 ETAG_PATTERN = re.compile(r'^"?(\d+)"?$')
+
+
+def require_bearer_token(value: str | None) -> str:
+    match = BEARER_TOKEN_PATTERN.fullmatch(value or "")
+    if match is None:
+        raise UnauthorizedError("token_missing", "Authentication is required.")
+    return match.group(1)
 
 
 def require_idempotency_key(value: str | None) -> str:

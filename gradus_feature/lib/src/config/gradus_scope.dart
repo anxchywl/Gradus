@@ -26,11 +26,15 @@ class GradusDependencies {
   );
 }
 
-// the token never reaches disk, so the importer is rebuilt with the session
 SyllabusImporter createSyllabusImporter({
   required Uri baseUri,
-  required String accessToken,
-}) => HttpSyllabusImporter(baseUri: baseUri, accessToken: accessToken);
+  required GradusIdToken idToken,
+  required Future<bool> Function() onSessionExpired,
+}) => HttpSyllabusImporter(
+  baseUri: baseUri,
+  idToken: idToken,
+  onSessionExpired: onSessionExpired,
+);
 
 GradusDependencies createSampleDependencies() => GradusDependencies(
   transcript: InMemoryTranscriptRepository(),
@@ -71,6 +75,6 @@ class GradusScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(GradusScope oldWidget) =>
-      oldWidget.session.accessToken != session.accessToken ||
+      oldWidget.session.accountId != session.accountId ||
       oldWidget.controller != controller;
 }
