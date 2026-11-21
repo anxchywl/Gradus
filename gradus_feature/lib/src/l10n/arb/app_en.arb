@@ -280,6 +280,7 @@
   "importEncrypted": "That file is password protected",
   "importNoText": "That file has no text to read; a scan cannot be imported",
   "importRateLimited": "Too many imports just now. Try again shortly.",
+  "importDailyLimit": "Daily syllabus import limit reached. Try again tomorrow.",
   "importCampusAccountRequired": "To import a syllabus, sign in with a verified @nu.edu.kz account.",
   "importUnavailable": "The syllabus could not be read right now",
   "importNetwork": "No connection to the Gradus server",

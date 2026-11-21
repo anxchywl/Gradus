@@ -71,7 +71,13 @@ class InMemoryExtractionBudget(InMemoryRateLimiter):
 
     def _claim(self, key: str, now: float) -> None:
         self._check_global(now)
-        super()._claim(key, now)
+        try:
+            super()._claim(key, now)
+        except RateLimitedError as error:
+            raise RateLimitedError(
+                "daily_limit",
+                "Daily syllabus import limit reached. Try again tomorrow.",
+            ) from error
         self._shared_attempts.append(now)
 
 

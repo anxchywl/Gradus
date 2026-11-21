@@ -592,6 +592,12 @@ abstract class GradusLocalizations {
   /// **'Too many imports just now. Try again shortly.'**
   String get importRateLimited;
 
+  /// No description provided for @importDailyLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Daily syllabus import limit reached. Try again tomorrow.'**
+  String get importDailyLimit;
+
   /// No description provided for @importCampusAccountRequired.
   ///
   /// In en, this message translates to:

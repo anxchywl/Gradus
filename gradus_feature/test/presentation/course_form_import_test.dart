@@ -360,6 +360,42 @@ void main() {
     expect(find.textContaining('no text to read'), findsOneWidget);
   });
 
+  const dailyLimitMessages = {
+    'en': 'Daily syllabus import limit reached. Try again tomorrow.',
+    'ru': 'Достигнут дневной лимит импорта силлабусов. Попробуйте завтра.',
+    'kk':
+        'Силлабусты импорттаудың күндік лимиті таусылды. Ертең қайталап көріңіз.',
+  };
+  for (final code in ['daily_limit', 'daily_budget_exhausted']) {
+    for (final entry in dailyLimitMessages.entries) {
+      testWidgets('$code asks the student to try tomorrow in ${entry.key}', (
+        tester,
+      ) async {
+        final importer = HttpSyllabusImporter(
+          baseUri: Uri.parse('https://gradus.example.test/'),
+          idToken: ({forceRefresh = false}) async => 'a-token',
+          onSessionExpired: () async => false,
+          client: MockClient(
+            (_) async => http.Response('{"error":{"code":"$code"}}', 429),
+          ),
+          pickFile: () async => '%PDF-1.4 a syllabus'.codeUnits,
+        );
+        await tester.pumpWidget(
+          host(locale: Locale(entry.key), onImport: importer.importFromFile),
+        );
+        await openSheet(tester);
+        final strings = GradusStrings.of(
+          tester.element(find.byType(CourseForm)),
+        );
+        await tester.tap(find.text(strings.importFromSyllabus));
+        await tester.pumpAndSettle();
+
+        expect(find.text(entry.value), findsOneWidget);
+        expect(find.text(strings.importRateLimited), findsNothing);
+      });
+    }
+  }
+
   const campusMessages = {
     'en': 'To import a syllabus, sign in with a verified @nu.edu.kz account.',
     'ru':

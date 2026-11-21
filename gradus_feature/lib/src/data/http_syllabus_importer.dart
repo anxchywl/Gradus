@@ -122,9 +122,15 @@ class HttpSyllabusImporter implements SyllabusImporter {
   }
 
   SyllabusImportProblem _problemOf(http.Response response) {
-    if (response.statusCode == 429) return SyllabusImportProblem.rateLimited;
     if (response.statusCode == 413) return SyllabusImportProblem.tooLarge;
     final code = _errorCodeOf(response.body);
+    if (response.statusCode == 429) {
+      return switch (code) {
+        'daily_limit' ||
+        'daily_budget_exhausted' => SyllabusImportProblem.dailyLimit,
+        _ => SyllabusImportProblem.rateLimited,
+      };
+    }
     return switch (code) {
       'document_unsupported_type' => SyllabusImportProblem.unsupportedType,
       'document_too_large' => SyllabusImportProblem.tooLarge,

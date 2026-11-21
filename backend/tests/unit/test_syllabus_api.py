@@ -224,7 +224,7 @@ def test_one_account_can_only_spend_its_daily_allowance(
         refused = _upload(client, key="student-extraction-10")
 
         assert refused.status_code == 429
-        assert refused.json()["error"]["code"] == "rate_limited"
+        assert refused.json()["error"]["code"] == "daily_limit"
         assert _upload(client, headers=OPERATOR).status_code == 200
         assert extractor.calls == 11
 

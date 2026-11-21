@@ -50,7 +50,8 @@ systems.
 | `document_has_no_text` | 422 | Nothing to read; a scanned PDF, and there is no OCR |
 | `document_too_large` | 413 | Larger than `SYLLABUS_DOCUMENT_MAX_BYTES` |
 | `idempotency_key_invalid` | 422 | Header missing or malformed |
-| `rate_limited` | 429 | The per-account rate limit or daily cap is exhausted |
+| `rate_limited` | 429 | The short-window per-account rate limit is exhausted |
+| `daily_limit` | 429 | The per-account daily extraction cap is exhausted |
 | `daily_budget_exhausted` | 429 | The shared daily extraction budget is exhausted |
 | `extraction_unavailable` | 503 | No API key configured, or the model call failed |
 
