@@ -99,7 +99,9 @@ omits the CI-only jobs listed below:
 
 CI additionally runs gitleaks over the full history, osv-scanner on both
 lockfiles, an Android debug build, ShellCheck, Compose validation and a Docker
-build. Both scanner binaries are checksum-verified before they run, and every
+build. The two scans also run every Monday, because a new advisory arrives
+without a commit; that run skips every other job, and the deploy guard ignores
+it. Both scanner binaries are checksum-verified before they run, and every
 action is pinned to a commit SHA;
 `backend/tests/unit/test_ci_policy.py` fails the build if either stops being
 true.
