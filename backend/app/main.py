@@ -8,6 +8,7 @@ from uuid import uuid4
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from numer_identity import KeySource
 from starlette.exceptions import HTTPException as StarletteHttpException
 from starlette.responses import Response
 
@@ -19,28 +20,43 @@ from app.api.errors import (
     handle_validation_error,
 )
 from app.api.router import router
-from app.config import AppEnvironment, Settings, get_settings
+from app.config import AppEnvironment, AuthAdapter, Settings, get_settings
 from app.domain.errors import AppError
-from app.infrastructure.auth import create_principal_resolver
+from app.infrastructure.auth import (
+    create_firebase_resolver,
+    create_principal_resolver,
+)
 from app.infrastructure.syllabus import create_syllabus_service
 
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 BODY_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    firebase_key_source: KeySource | None = None,
+) -> FastAPI:
     active_settings = settings or get_settings()
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        application.state.principal_resolver = create_principal_resolver(
-            active_settings
-        )
+        close_identity = None
+        if active_settings.auth_adapter == AuthAdapter.firebase:
+            resolver, close_identity = create_firebase_resolver(
+                active_settings,
+                firebase_key_source,
+            )
+        else:
+            resolver = create_principal_resolver(active_settings)
+        application.state.principal_resolver = resolver
         service, aclose = create_syllabus_service(active_settings)
         application.state.syllabus_service = service
         yield
         if aclose is not None:
             await aclose()
+        if close_identity is not None:
+            await close_identity()
 
     application = FastAPI(
         title="Gradus API",
