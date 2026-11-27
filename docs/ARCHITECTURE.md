@@ -103,17 +103,33 @@ door one step further back, needing server-side state that does not exist. Until
 a host issues tokens, import is a development capability, and `canImportSyllabus`
 takes the affordance off the screen rather than showing one that would fail.
 
-What a host must supply before import can be turned on:
+### Backend identity
+
+The production adapter is `firebase`. The host is NUmer, which signs students in
+with Firebase and passes the ID token as the bearer token. The backend verifies
+it with the shared `numer_identity` library, pinned by git tag: an RS256
+signature by one of Google's published keys, the issuer and audience of
+`FIREBASE_PROJECT_ID`, the timestamps and a verified email. Anonymous, custom
+and tenant sign-ins are refused. No credential or signing key is held here.
 
 | Setting | Value |
 |---|---|
-| `HOST_JWT_ALGORITHM` | `RS256`, the default; Gradus holds only the public half |
-| `HOST_JWT_ISSUER`, `HOST_JWT_AUDIENCE` | the host's own, agreed with it rather than guessed |
-| `HOST_SUBJECT_CLAIM` | the claim naming a stable per-student id |
+| `AUTH_ADAPTER` | `firebase` |
+| `FIREBASE_PROJECT_ID` | required, with no default in code |
+| `FIREBASE_ROLES_CLAIM` | `numer_roles`, the default; a list of strings |
+| `FIREBASE_OPERATOR_ROLE` | `gradus:operator`, the default |
 
-That subject is also the rate-limit key, so it has to be the same id the host
-passes as `accountId`. If the two disagree, one student's device storage and
-their server allowance are being kept under two different names.
+The subject is the Firebase uid. It is also the rate-limit key, so it has to be
+the same id the host passes as `accountId`. If the two disagree, one student's
+device storage and their server allowance are being kept under two different
+names. Nothing about the account is stored.
+
+Google's keys are fetched when a token first needs them, never at startup, and
+cached. With no usable key the answer is `503`, not `401`: an outage says nothing
+about the token, so a host must not sign the student out over it.
+
+The `host` adapter, which verifies a JWT against one configured issuer and key
+(`HOST_JWT_*`), is deprecated. It stays for one release as the rollback.
 
 Remote configuration requires HTTPS. The standalone debug host is the only
 caller that may opt into plain HTTP, and only to a backend on the same machine.
@@ -277,6 +293,10 @@ the tests named in it are the evidence.
 | 8a | An unconfigured host resolver rejects every token rather than opening | `app/infrastructure/auth/resolvers.py` | `test_auth.py::test_host_resolver_rejects_every_token`, `::test_an_unconfigured_host_stays_closed_rather_than_open` | Implemented |
 | 8b | Signing algorithm allowlisted; key material must match its family | `app/config.py` | `test_config.py::test_an_unlisted_signing_algorithm_is_refused`, `::test_a_public_key_cannot_be_used_as_an_hmac_secret` | Implemented |
 | 8c | Operator status comes from a configured claim matching a configured value | `app/infrastructure/auth/resolvers.py` | `test_auth.py::test_a_token_cannot_claim_operator_status`, `::test_operator_status_comes_from_the_configured_claim` | Implemented |
+| 8d | Firebase resolver verifies the ID token: RS256 signature, issuer, audience, expiry and a verified email | `app/infrastructure/auth/resolvers.py`, `numer_identity` | `test_firebase_auth.py::test_a_valid_token_resolves_to_the_firebase_account`, `::test_a_token_that_cannot_be_trusted_is_refused`, `::test_a_forged_token_is_refused` | Implemented |
+| 8e | Unavailable verification keys refuse with `503`, never accept | `app/infrastructure/auth/resolvers.py` | `test_firebase_auth.py::test_unavailable_keys_are_an_outage_rather_than_a_verdict` | Implemented |
+| 8f | Firebase operator status comes only from the configured role in the roles list | `app/infrastructure/auth/resolvers.py` | `test_firebase_auth.py::test_the_operator_role_comes_from_the_roles_claim`, `::test_nothing_else_grants_the_operator_role` | Implemented |
+| 8g | The `firebase` adapter requires a project id | `app/config.py`, `deploy/preflight.sh` | `test_config.py::test_firebase_auth_requires_a_project_id`; preflight not yet automated | Implemented |
 | 9 | Structured error envelope; no internal detail escapes | `app/api/errors.py` | `test_app.py::test_an_unexpected_error_leaks_nothing` | Implemented |
 | 10 | Request ID validated on the way in, echoed on the way out | `app/main.py` | `test_app.py::test_a_hostile_request_id_is_replaced` | Implemented |
 | 11 | Body cap enforced by counting bytes, not the declared length | `app/main.py` | `test_app.py::test_an_understated_content_length_does_not_bypass_the_cap` | Implemented |
@@ -329,13 +349,16 @@ Read this before assuming the service is deployable.
   faculty discretion rather than a university rule, so a course may print its
   own. NU's administrative grades are all carried, and a grade that earns no
   points stands over marked work rather than being overridden by a percentage.
-- **The host authentication resolver has never verified a real token.** It
-  checks a JWT's signature, issuer, audience and expiry, and rejects everything
-  until an issuer and a key are configured. What has not happened is an exchange
-  with an actual host application: the issuer, audience, algorithm, subject
-  claim and operator claim are all configuration, and none of their values is
-  set. Nothing may replace this by falling back to the development
-  adapter.
+- **The Firebase resolver has never verified a real token.** Its tests mint
+  their own tokens against a static key, so no token NUmer issued and no key
+  Google published has been through it, and no host mounts the feature yet.
+  Nothing may replace it by falling back to the development adapter.
+- **A Firebase token is trusted until it expires.** There is no revocation
+  check, so a disabled or deleted account, and a removed role, keep working for
+  up to an hour.
+- **Any verified account of the Firebase project may call the service.** The
+  email domain is not checked here, so who can register in that project decides
+  who has an extraction allowance.
 - **Persistence is device-local only.** The transcript lives in that device's
   preference store. There is no server-side model and no sync: reinstalling the
   app loses it. The backend holds nothing at all - no database, no migrations,
@@ -398,9 +421,10 @@ Read this before assuming the service is deployable.
   monitoring, no alerting, and no backup or restore drill - with nothing stored
   there is nothing yet to back up, which stops being true the moment open
   decision 3 is answered.
-- **The identity behind it is this project's own.** No separate host
-  application has agreed an issuer, so the deployment signs and verifies with
-  one HS256 secret. It authenticates, but only against tokens minted here.
+- **The deployed identity is still this project's own.** The running release
+  predates the `firebase` adapter and uses the `host` one with a single HS256
+  secret. It authenticates, but only against tokens minted here, until it is
+  redeployed with `AUTH_ADAPTER=firebase`.
 - **No golden tests and no device integration tests.** The client has run end
   to end by hand once, on an iOS simulator against a local backend, and never
   against the deployed one, which accepts only tokens minted with its own secret.
@@ -409,10 +433,10 @@ Read this before assuming the service is deployable.
 
 | Threat | Control | Remaining boundary |
 |---|---|---|
-| Forged role or identity | Request bodies contain neither; both come from the resolved credential, and operator access is rechecked per endpoint | No host issuer, audience or claim names are set, so the verifier is untested against a real token |
+| Forged role or identity | Request bodies contain neither; both come from the resolved credential, and operator access is rechecked per endpoint | The verifier is untested against a real token, and a revoked account or role lasts until the token expires |
 | A syllabus carrying instructions aimed at the model | The document is quoted as data with a system prompt that says so; the model is given no tools, and nothing it returns selects an identifier, a storage key, a semester or an endpoint; every returned value is sanitised and range-checked on both sides | A model can still be talked into a wrong extraction, which is why the student confirms the draft rather than it being applied |
 | A document that expands or never ends | Capped at three levels: bytes on the way in, pages read, and characters extracted; the read runs off the event loop | A pathological document can still spend the reader's time up to those caps |
-| A token forged by swapping its algorithm | One algorithm from an allowlist that excludes `none`; an HS secret and an asymmetric public key cannot be configured together | Depends on the issuer keeping its signing key secret |
+| A token forged by swapping its algorithm | The `firebase` adapter accepts RS256 only; the `host` adapter takes one algorithm from an allowlist that excludes `none`, and an HS secret and an asymmetric public key cannot be configured together | Depends on the issuer keeping its signing key secret |
 | Development access in a shipped build | Two defines, both defaulting to false, plus a CI-policy test asserting no workflow sets them | A local build can still enable them deliberately |
 | Credential baked into an artifact | No default token in source; a CI-policy test rejects any credential build define | Nothing stops a developer passing one by hand locally |
 | Development auth reaching production | Config refuses to construct when `APP_ENV=production` | Depends on the deployment actually setting `APP_ENV` |
