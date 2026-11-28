@@ -31,7 +31,6 @@ build/
 coverage/
 *.iml
 # generated from the arb files; never committed
-gradus_feature/lib/src/l10n/generated/
 
 # only the application lockfile is committed; libraries resolve through it
 gradus_feature/pubspec.lock
