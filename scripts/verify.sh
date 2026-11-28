@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# formatting, analysis, tests and coverage floors - the same checks ci runs
+# the formatting, analysis, tests and coverage floors of ci. not run here: the
+# android build, shellcheck, the docker build, gitleaks and deployment validation
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -18,7 +19,7 @@ echo "==> backend"
 echo "==> localizations"
 (cd gradus_feature && flutter pub get >/dev/null && flutter gen-l10n)
 
-for package in app_ui gradus_feature gradus_app; do
+for package in gradus_feature gradus_app; do
   echo "==> $package"
   (
     cd "$package"

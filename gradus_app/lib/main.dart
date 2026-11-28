@@ -1,7 +1,7 @@
-import 'package:app_ui/app_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:gradus_feature/gradus_feature.dart';
+import 'package:numer_ui/compat.dart';
 
 import 'dev/dev_gate.dart';
 
@@ -30,8 +30,14 @@ class _GradusHostAppState extends State<GradusHostApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Gradus',
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
+      theme: NumerTheme.build(
+        seed: Colors.indigo,
+        brightness: Brightness.light,
+      ),
+      darkTheme: NumerTheme.build(
+        seed: Colors.indigo,
+        brightness: Brightness.dark,
+      ),
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
@@ -75,19 +81,30 @@ class _Host extends StatelessWidget {
     }
 
     final baseUri = config.baseUri;
+    Future<String> idToken({bool forceRefresh = false}) async => token;
+    // a development token cannot be renewed, so a refusal stands
+    Future<bool> onSessionExpired() async => false;
 
     return GestureDetector(
       // debug affordance only; it changes which token is sent, never a claim
       onLongPress: onSwitchRole,
       child: GradusFeature(
-        session: GradusSession(accessToken: token, accountId: role.name),
+        session: GradusSession(
+          idToken: idToken,
+          accountId: role.name,
+          onSessionExpired: onSessionExpired,
+        ),
         // courses persist on this device, namespaced per development identity;
         // syllabus import exists only when the build names a backend to read them
         dependencies: createLocalDependencies(
           accountId: role.name,
           syllabus: baseUri == null
               ? null
-              : createSyllabusImporter(baseUri: baseUri, accessToken: token),
+              : createSyllabusImporter(
+                  baseUri: baseUri,
+                  idToken: idToken,
+                  onSessionExpired: onSessionExpired,
+                ),
         ),
         config: config,
       ),

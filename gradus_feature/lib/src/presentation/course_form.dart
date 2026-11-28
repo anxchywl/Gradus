@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:app_ui/app_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:numer_ui/compat.dart';
 
 import '../domain/assignment.dart';
 import '../domain/course.dart';
@@ -11,7 +11,6 @@ import '../domain/semester.dart';
 import '../domain/syllabus.dart';
 import '../domain/weights.dart';
 import '../l10n/gradus_strings.dart';
-import 'focus_mode.dart';
 import 'gradus_formatting.dart';
 import 'gradus_widgets.dart';
 
@@ -63,7 +62,7 @@ class CourseForm extends StatefulWidget {
 
 class _CourseFormState extends State<CourseForm> {
   final _formKey = GlobalKey<FormState>();
-  final SheetFocusMode _focus = SheetFocusMode();
+  final NumerSheetFocusMode _focus = NumerSheetFocusMode();
   late final TextEditingController _code = TextEditingController(
     text: widget.existing?.code ?? '',
   );
@@ -298,58 +297,63 @@ class _CourseFormState extends State<CourseForm> {
   @override
   Widget build(BuildContext context) {
     final strings = GradusStrings.of(context);
-    return ListenableBuilder(
-      listenable: _focus,
-      builder: (context, _) {
-        _focus.setKeyboardVisible(MediaQuery.viewInsetsOf(context).bottom > 0);
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
+    return NumerSheetBody(
+      title: _sheetTitle(strings),
+      focusMode: _focus,
+      doneLabel: strings.done,
+      // a chooser is answered by tapping an option, so it carries no buttons
+      primaryAction: _chooser == null ? _actions(strings) : null,
+      builder: (context) => AnimatedSize(
+        duration: _chooserDuration,
+        curve: _chooserCurve,
+        alignment: Alignment.bottomCenter,
+        child: AnimatedSwitcher(
+          duration: _chooserDuration,
+          switchInCurve: _chooserCurve,
+          switchOutCurve: Curves.easeInCubic,
+          layoutBuilder: (current, previous) => Stack(
+            alignment: Alignment.bottomCenter,
+            children: [
+              for (final child in previous)
+                Positioned(bottom: 0, left: 0, right: 0, child: child),
+              ?current,
+            ],
           ),
-          child: SingleChildScrollView(
-            padding: gradusSheetPadding(context),
-            child: AnimatedSize(
-              duration: _chooserDuration,
-              curve: _chooserCurve,
-              alignment: Alignment.bottomCenter,
-              child: AnimatedSwitcher(
-                duration: _chooserDuration,
-                switchInCurve: _chooserCurve,
-                switchOutCurve: Curves.easeInCubic,
-                layoutBuilder: (current, previous) => Stack(
-                  alignment: Alignment.bottomCenter,
-                  children: [
-                    for (final child in previous)
-                      Positioned(bottom: 0, left: 0, right: 0, child: child),
-                    ?current,
-                  ],
-                ),
-                transitionBuilder: (child, animation) => FadeTransition(
-                  opacity: animation,
-                  child: ScaleTransition(
-                    scale: Tween<double>(
-                      begin: 0.97,
-                      end: 1,
-                    ).animate(animation),
-                    child: child,
-                  ),
-                ),
-                child: _chooser != null
-                    ? _panel(context, strings)
-                    : _fields(context, strings),
-              ),
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.97, end: 1).animate(animation),
+              child: child,
             ),
           ),
-        );
-      },
+          child: _chooser != null
+              ? _panel(context, strings)
+              : _fields(context, strings),
+        ),
+      ),
     );
   }
 
-  Widget _panel(BuildContext context, GradusStrings strings) => KeyedSubtree(
+  String _sheetTitle(GradusStrings strings) => switch (_chooser) {
+    _Chooser.semester => strings.semesterLabel,
+    _Chooser.grade => strings.courseGrade,
+    null => widget.existing == null ? strings.addCourse : strings.editCourse,
+  };
+
+  Widget _actions(GradusStrings strings) => GradusFormActions(
+    primaryLabel: strings.save,
+    onPrimary: _submit,
+    isPrimaryEnabled: !_isImporting,
+    secondaryLabel: widget.onDelete == null ? null : strings.delete,
+    onSecondary: widget.onDelete == null ? null : _dismiss,
+    isSecondaryDestructive: true,
+  );
+
+  Widget _panel(BuildContext context, GradusStrings strings) => Padding(
     key: ValueKey(_chooser),
+    padding: const EdgeInsets.only(bottom: AppSpacing.df),
     child: switch (_chooser!) {
       _Chooser.semester => GradusChooserPanel<String>(
-        title: strings.semesterLabel,
         selected: _semesterId,
         onSelected: (id) => setState(() {
           _semesterId = id;
@@ -367,7 +371,6 @@ class _CourseFormState extends State<CourseForm> {
         ],
       ),
       _Chooser.grade => GradusChooserPanel<String?>(
-        title: strings.courseGrade,
         selected: _grade?.letter,
         onSelected: (letter) => setState(() {
           _grade = letter == null ? null : widget.scale.byLetter(letter);
@@ -426,23 +429,15 @@ class _CourseFormState extends State<CourseForm> {
       children: [
         // the sheet's own AnimatedSize carries every height change here, so
         // the folds collapse at once rather than animating against it
-        FocusFold(
+        NumerFocusFold(
           hidden: _focus.hidesChrome,
           animateSize: false,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              GradusSheetTitle(
-                text: widget.existing == null
-                    ? strings.addCourse
-                    : strings.editCourse,
-              ),
-              AppSpacing.verticalDf,
-              ..._importCard(strings),
-            ],
+            children: _importCard(strings),
           ),
         ),
-        FocusFold(
+        NumerFocusFold(
           hidden: _focus.hides(_Field.title),
           animateSize: false,
           child: GradusField(
@@ -458,10 +453,10 @@ class _CourseFormState extends State<CourseForm> {
             ),
           ),
         ),
-        FocusGap(hidden: _focus.hidesChrome, animateSize: false),
+        NumerFocusGap(hidden: _focus.hidesChrome, animateSize: false),
         // a code and its credits share a line and fold as one, the way a mark
         // and its total do
-        FocusFold(
+        NumerFocusFold(
           hidden: _focus.hides(_Field.code) && _focus.hides(_Field.credits),
           animateSize: false,
           child: Row(
@@ -510,7 +505,7 @@ class _CourseFormState extends State<CourseForm> {
           ),
         ),
         // chrome: none of it holds the keyboard
-        FocusFold(
+        NumerFocusFold(
           hidden: _focus.hidesChrome,
           animateSize: false,
           child: Column(
@@ -531,20 +526,6 @@ class _CourseFormState extends State<CourseForm> {
                 onTap: () => setState(() => _chooser = _Chooser.grade),
               ),
             ],
-          ),
-        ),
-        AppSpacing.verticalXl,
-        FocusModeActions(
-          isTyping: _focus.isTyping,
-          doneLabel: strings.done,
-          onDone: _focus.release,
-          actions: GradusFormActions(
-            primaryLabel: strings.save,
-            onPrimary: _submit,
-            isPrimaryEnabled: !_isImporting,
-            secondaryLabel: widget.onDelete == null ? null : strings.delete,
-            onSecondary: widget.onDelete == null ? null : _dismiss,
-            isSecondaryDestructive: true,
           ),
         ),
       ],
@@ -576,9 +557,8 @@ class _SyllabusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isLight = Theme.of(context).brightness == Brightness.light;
-    final accent = isLight ? AppColors.primary : AppColors.primaryAccentDark;
-    final problem = isLight ? AppColors.errorText : AppColors.errorTextDark;
+    final accent = AppColors.of(context).primary;
+    final problem = AppColors.of(context).error;
 
     // the state rides the trailing edge, where the chevron offered the read
     final trailing = switch (state) {
@@ -603,9 +583,6 @@ class _SyllabusCard extends StatelessWidget {
     return AppCard(
       onTap: onTap,
       padding: AppSpacing.cardPaddingSm,
-      backgroundColor: isLight
-          ? AppColors.primaryLight
-          : AppColors.primaryLightDark,
       child: Row(
         children: [
           Expanded(
@@ -615,14 +592,18 @@ class _SyllabusCard extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: AppTextStyles.button.copyWith(color: accent),
+                  style: AppTextStyles.of(
+                    context,
+                  ).button.copyWith(color: accent),
                 ),
                 for (final line in lines) ...[
                   AppSpacing.verticalXs,
                   Text(
                     line.text,
-                    style: AppTextStyles.bodySmall.copyWith(
-                      color: line.isProblem ? problem : AppColors.textSecondary,
+                    style: AppTextStyles.of(context).bodySmall.copyWith(
+                      color: line.isProblem
+                          ? problem
+                          : AppColors.of(context).textSecondary,
                     ),
                   ),
                 ],

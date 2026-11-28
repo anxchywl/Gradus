@@ -69,7 +69,6 @@
   "creditsCount": "{value} кредит",
   "creditsNumber": "{value}",
   "creditsEarnedCount": "{value} кредит алынды",
-  "creditsRatio": "{attempted} ішінен {quality}",
   "importFromSyllabus": "Силлабустан толтыру",
   "importRunning": "Силлабус оқылуда",
   "importStillRunning": "Әлі оқылуда, бұл біраз уақыт алуы мүмкін",

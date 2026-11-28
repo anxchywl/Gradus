@@ -17,24 +17,24 @@ Each document owns its subject once. If a change makes one of them wrong, fix it
 in the same commit rather than adding the correction somewhere else.
 
 Before reporting any change complete, run `./scripts/verify.sh` and report its
-actual result. It runs everything CI runs.
+actual result. It runs the formatting, analysis, tests and coverage floors of
+CI, and not the Android build, shellcheck, the Docker build, gitleaks or the
+deployment validation.
 
 ## Packages
 
 ```text
-app_ui/       shared presentation kit, forked once from the Student Events project
 gradus_feature/  the embeddable feature: domain, application, data, presentation
 gradus_app/      standalone host: MaterialApp, theme, locale, lifecycle
 backend/      FastAPI service
 ```
 
-Dependencies point one way: `gradus_app -> gradus_feature -> app_ui`. Never the other,
-and never a non-presentational dependency in `app_ui`.
+Dependencies point one way: `gradus_app -> gradus_feature -> numer_ui`. Never
+the other.
 
-Nothing GPA-specific goes into `app_ui`. Change it only when the fix belongs
-there rather than here - an accessibility gap, a bug affecting every consumer -
-and keep it generic. `app_ui/test/token_parity_test.dart` fails if a product
-concept or a second token scale appears.
+`numer_ui` is the shared presentation kit. It lives in the NUmer repository and
+comes in by git tag, so it changes there and arrives here as a new tag. GPA
+concepts never go into it.
 
 There is no separate `gradus_ui` package. If product widgets outgrow
 `gradus_feature/lib/src/presentation`, extract one then, not before.
@@ -138,7 +138,7 @@ Prefer one commit that covers a change to several that each cover a piece of it.
 
 ## What not to do
 
-- Do not put GPA concepts into `app_ui/`.
+- Do not put GPA concepts into `numer_ui`.
 - Do not refactor code unrelated to the current task.
 - Do not add logging unless asked.
 - Do not describe deferred or simulated behaviour as if it were implemented.

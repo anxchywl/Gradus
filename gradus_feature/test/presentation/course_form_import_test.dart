@@ -1,12 +1,14 @@
 import 'dart:async';
 
-import 'package:app_ui/app_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gradus_feature/gradus_feature.dart';
 import 'package:gradus_feature/src/l10n/gradus_strings.dart';
 import 'package:gradus_feature/src/presentation/course_form.dart';
+import 'package:numer_ui/compat.dart';
+
+import '../support/host_theme.dart';
 
 const SyllabusDraft complete = SyllabusDraft(
   code: 'MATH 273',
@@ -24,6 +26,7 @@ Widget host({
   Future<SyllabusDraft?> Function()? onImport,
   void Function(Course)? onSaved,
 }) => MaterialApp(
+  theme: hostTheme(),
   supportedLocales: supportedGradusLocales,
   localizationsDelegates: const [
     GlobalMaterialLocalizations.delegate,
@@ -36,9 +39,8 @@ Widget host({
         child: AppPrimaryButton(
           text: 'open',
           onPressed: () async {
-            final course = await showModalBottomSheet<Course>(
-              context: context,
-              isScrollControlled: true,
+            final course = await showNumerFormSheet<Course>(
+              context,
               builder: (_) => GradusStringsScope(
                 child: CourseForm(
                   scale: const FourPointScale(),

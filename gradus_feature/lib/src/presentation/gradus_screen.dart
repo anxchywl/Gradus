@@ -1,5 +1,5 @@
-import 'package:app_ui/app_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:numer_ui/compat.dart';
 
 import '../application/gradus_controller.dart';
 import '../config/gradus_scope.dart';
@@ -14,6 +14,8 @@ import 'course_form.dart';
 import 'gradus_formatting.dart';
 import 'gradus_responsive.dart';
 import 'gradus_widgets.dart';
+import 'scoped_sheet.dart';
+import 'selectable_card.dart';
 import 'semester_form.dart';
 
 class GradusScreen extends StatefulWidget {
@@ -40,20 +42,15 @@ class _GpaScreenState extends State<GradusScreen> {
         ? 0
         : controller.semesters.first.position;
 
-    final semester = await showModalBottomSheet<Semester>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      // mounted on the host overlay, so the delegate is installed again
-      builder: (_) => GradusStringsScope(
-        child: SemesterForm(
-          nextPosition: highest + 1,
-          existing: existing,
-          // a term holding courses cannot go, and the sheet says why
-          canDelete:
-              existing != null && controller.canRemoveSemester(existing.id),
-          onDelete: existing == null ? null : () => _deleteSemester(existing),
-        ),
+    final semester = await showGradusFormSheet<Semester>(
+      context,
+      form: (_) => SemesterForm(
+        nextPosition: highest + 1,
+        existing: existing,
+        // a term holding courses cannot go, and the sheet says why
+        canDelete:
+            existing != null && controller.canRemoveSemester(existing.id),
+        onDelete: existing == null ? null : () => _deleteSemester(existing),
       ),
     );
     if (semester == null) return;
@@ -79,21 +76,16 @@ class _GpaScreenState extends State<GradusScreen> {
     final semesters = controller.semesters;
     if (scale == null || semesters.isEmpty) return;
 
-    final course = await showModalBottomSheet<Course>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      builder: (_) => GradusStringsScope(
-        child: CourseForm(
-          scale: scale,
-          semesters: semesters,
-          initialSemesterId:
-              controller.selectedSemesterId ?? semesters.first.id,
-          existing: existing,
-          onImportSyllabus: controller.canImportSyllabus
-              ? controller.importSyllabus
-              : null,
-        ),
+    final course = await showGradusFormSheet<Course>(
+      context,
+      form: (_) => CourseForm(
+        scale: scale,
+        semesters: semesters,
+        initialSemesterId: controller.selectedSemesterId ?? semesters.first.id,
+        existing: existing,
+        onImportSyllabus: controller.canImportSyllabus
+            ? controller.importSyllabus
+            : null,
       ),
     );
     if (course == null) return;
@@ -159,7 +151,7 @@ class _GpaScreenState extends State<GradusScreen> {
         SliverFillRemaining(hasScrollBody: false, child: child);
 
     if (controller.isLoading) {
-      return [fills(const Center(child: AppLoader()))];
+      return [fills(const Center(child: AppLoader(page: true)))];
     }
     if (controller.failure != null && controller.allCourses.isEmpty) {
       return [
@@ -302,12 +294,11 @@ class _AddSemesterChip extends StatelessWidget {
           onTap: onTap,
           height: AppSpacing.buttonHeightSm,
           padding: AppSpacing.buttonPaddingCompact,
-          borderRadius: AppSpacing.borderRadiusRound,
-          child: const Center(
+          child: Center(
             child: AppIcon(
               AppIcons.add,
               size: AppSpacing.iconSm,
-              color: AppColors.primary,
+              color: AppColors.of(context).primary,
             ),
           ),
         ),
@@ -333,21 +324,10 @@ class _SemesterChip extends StatelessWidget {
     child: Semantics(
       selected: isSelected,
       button: true,
-      child: AppCard(
+      child: GradusSelectableCard(
+        label: label,
+        isSelected: isSelected,
         onTap: onTap,
-        // the kit's own small-control height, so the target is reachable
-        height: AppSpacing.buttonHeightSm,
-        padding: AppSpacing.buttonPaddingCompact,
-        borderRadius: AppSpacing.borderRadiusRound,
-        backgroundColor: isSelected ? AppColors.primary : null,
-        child: Center(
-          child: Text(
-            label,
-            style: AppTextStyles.chip.copyWith(
-              color: isSelected ? AppColors.white : gradusPrimaryText(context),
-            ),
-          ),
-        ),
       ),
     ),
   );
@@ -375,9 +355,9 @@ class _SummaryCard extends StatelessWidget {
           Text(
             showSemester ? strings.semesterGpa : strings.cumulativeGpa,
             textAlign: TextAlign.center,
-            style: AppTextStyles.labelMedium.copyWith(
-              color: AppColors.textSecondary,
-            ),
+            style: AppTextStyles.of(
+              context,
+            ).labelMedium.copyWith(color: AppColors.of(context).textSecondary),
           ),
           AppSpacing.verticalXs,
           // an em dash at display size reads as a stray rule
@@ -385,9 +365,9 @@ class _SummaryCard extends StatelessWidget {
             Text(
               formatGpa(strings, result.value),
               textAlign: TextAlign.center,
-              style: AppTextStyles.displaySmall.copyWith(
-                color: gradusPrimaryText(context),
-              ),
+              style: AppTextStyles.of(
+                context,
+              ).displaySmall.copyWith(color: gradusPrimaryText(context)),
             )
           else
             Padding(
@@ -395,8 +375,8 @@ class _SummaryCard extends StatelessWidget {
               child: Text(
                 strings.gpaUndefined,
                 textAlign: TextAlign.center,
-                style: AppTextStyles.titleMedium.copyWith(
-                  color: AppColors.textSecondary,
+                style: AppTextStyles.of(context).titleMedium.copyWith(
+                  color: AppColors.of(context).textSecondary,
                 ),
               ),
             ),
@@ -405,9 +385,9 @@ class _SummaryCard extends StatelessWidget {
           Text(
             strings.creditsEarnedCount(result.attemptedCredits),
             textAlign: TextAlign.center,
-            style: AppTextStyles.labelSmall.copyWith(
-              color: AppColors.textSecondary,
-            ),
+            style: AppTextStyles.of(
+              context,
+            ).labelSmall.copyWith(color: AppColors.of(context).textSecondary),
           ),
         ],
       ),
@@ -558,16 +538,16 @@ class _CourseCard extends StatelessWidget {
                   // one course cannot push the list off screen
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.titleMedium.copyWith(
-                    color: gradusPrimaryText(context),
-                  ),
+                  style: AppTextStyles.of(
+                    context,
+                  ).titleMedium.copyWith(color: gradusPrimaryText(context)),
                 ),
                 if (course.code.isNotEmpty) ...[
                   AppSpacing.verticalXs,
                   Text(
                     course.code,
-                    style: AppTextStyles.labelSmall.copyWith(
-                      color: AppColors.textSecondary,
+                    style: AppTextStyles.of(context).labelSmall.copyWith(
+                      color: AppColors.of(context).textSecondary,
                     ),
                   ),
                 ],
@@ -578,9 +558,9 @@ class _CourseCard extends StatelessWidget {
           // what the letter is worth, opposite the letter itself
           Text(
             strings.creditsCount(course.credits),
-            style: AppTextStyles.labelSmall.copyWith(
-              color: AppColors.textSecondary,
-            ),
+            style: AppTextStyles.of(
+              context,
+            ).labelSmall.copyWith(color: AppColors.of(context).textSecondary),
           ),
         ],
       ),
@@ -603,17 +583,17 @@ class _SemesterHeading extends StatelessWidget {
       Text(
         title,
         textAlign: TextAlign.center,
-        style: AppTextStyles.sectionHeader.copyWith(
-          color: gradusPrimaryText(context),
-        ),
+        style: AppTextStyles.of(
+          context,
+        ).sectionHeader.copyWith(color: gradusPrimaryText(context)),
       ),
       AppSpacing.verticalXs,
       Text(
         totals,
         textAlign: TextAlign.center,
-        style: AppTextStyles.labelSmall.copyWith(
-          color: AppColors.textSecondary,
-        ),
+        style: AppTextStyles.of(
+          context,
+        ).labelSmall.copyWith(color: AppColors.of(context).textSecondary),
       ),
     ],
   );

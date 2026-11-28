@@ -3,18 +3,15 @@ import 'package:gradus_feature/gradus_feature.dart';
 
 void main() {
   group('GradusSession', () {
-    test('an empty token is not a session', () {
-      expect(
-        const GradusSession(accessToken: '', accountId: 'student-1').isPresent,
-        isFalse,
-      );
-      expect(
-        const GradusSession(
-          accessToken: 'a-token',
-          accountId: 'student-1',
-        ).isPresent,
-        isTrue,
-      );
+    GradusSession session(String accountId) => GradusSession(
+      idToken: ({forceRefresh = false}) async => 'a-token',
+      accountId: accountId,
+      onSessionExpired: () async => false,
+    );
+
+    test('a session with no account is not a session', () {
+      expect(session('').isPresent, isFalse);
+      expect(session('student-1').isPresent, isTrue);
     });
   });
 

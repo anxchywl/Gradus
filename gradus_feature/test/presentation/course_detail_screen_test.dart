@@ -1,10 +1,11 @@
-import 'package:app_ui/app_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gradus_feature/gradus_feature.dart';
-import 'package:gradus_feature/src/domain/repositories.dart';
 import 'package:gradus_feature/src/presentation/assignment_form.dart';
+import 'package:numer_ui/compat.dart';
+
+import '../support/host_theme.dart';
 
 class _FakeTranscriptRepository implements TranscriptRepository {
   _FakeTranscriptRepository(this.transcript);
@@ -29,6 +30,7 @@ Widget _host(
   TranscriptRepository repository, {
   Locale locale = const Locale('en'),
 }) => MaterialApp(
+  theme: hostTheme(),
   locale: locale,
   supportedLocales: supportedGradusLocales,
   localizationsDelegates: const [
@@ -37,9 +39,10 @@ Widget _host(
     GlobalCupertinoLocalizations.delegate,
   ],
   home: GradusFeature(
-    session: const GradusSession(
-      accessToken: 'a-token',
+    session: GradusSession(
+      idToken: ({forceRefresh = false}) async => 'a-token',
       accountId: 'student-1',
+      onSessionExpired: () async => false,
     ),
     dependencies: GradusDependencies(
       transcript: repository,
@@ -300,8 +303,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Delete this assignment?'), findsOneWidget);
     // the answer to the question is the big button, the way out is small
-    expect(find.widgetWithText(AppPrimaryButton, 'Delete'), findsOneWidget);
-    expect(find.widgetWithText(AppPrimaryButton, 'Cancel'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Delete'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Cancel'), findsOneWidget);
     // the form's own Delete is behind the sheet, the confirmation's is last
     await tester.tap(find.text('Delete').last);
     await tester.pumpAndSettle();

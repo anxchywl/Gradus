@@ -5,6 +5,7 @@ import 'dart:math';
 import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
 
+import '../config/gradus_session.dart';
 import '../domain/errors.dart';
 import '../domain/repositories.dart';
 import '../domain/syllabus.dart';
@@ -23,14 +24,16 @@ const int _maximumAssessments = 40;
 class HttpSyllabusImporter implements SyllabusImporter {
   HttpSyllabusImporter({
     required this.baseUri,
-    required this.accessToken,
+    required this.idToken,
+    required this.onSessionExpired,
     http.Client? client,
     Future<List<int>?> Function()? pickFile,
   }) : _client = client ?? http.Client(),
        _pickFile = pickFile ?? _pickWithPlatformPicker;
 
   final Uri baseUri;
-  final String accessToken;
+  final GradusIdToken idToken;
+  final Future<bool> Function() onSessionExpired;
   final http.Client _client;
   final Future<List<int>?> Function() _pickFile;
 
@@ -47,14 +50,32 @@ class HttpSyllabusImporter implements SyllabusImporter {
       throw const SyllabusImportFailure(SyllabusImportProblem.unsupportedType);
     }
 
-    final http.Response response;
+    // one key across both attempts, so a repeat cannot pay for a second read
+    final key = _idempotencyKey();
+    var response = await _post(bytes, contentType, key);
+    if (response.statusCode == 401 && await onSessionExpired()) {
+      response = await _post(bytes, contentType, key);
+    }
+
+    if (response.statusCode != 200) {
+      throw SyllabusImportFailure(_problemOf(response));
+    }
+    return _draftFrom(response.body);
+  }
+
+  Future<http.Response> _post(
+    List<int> bytes,
+    String contentType,
+    String key,
+  ) async {
+    final token = await _currentToken();
     try {
-      response = await _client.post(
+      return await _client.post(
         baseUri.resolve('api/v1/syllabus-extractions'),
         headers: {
-          'Authorization': 'Bearer $accessToken',
+          'Authorization': 'Bearer $token',
           'Content-Type': contentType,
-          'Idempotency-Key': _idempotencyKey(),
+          'Idempotency-Key': key,
         },
         body: bytes,
       );
@@ -63,11 +84,14 @@ class HttpSyllabusImporter implements SyllabusImporter {
     } on SocketException {
       throw const SyllabusImportFailure(SyllabusImportProblem.network);
     }
+  }
 
-    if (response.statusCode != 200) {
-      throw SyllabusImportFailure(_problemOf(response));
+  Future<String> _currentToken() async {
+    try {
+      return await idToken();
+    } on Exception {
+      throw const SyllabusImportFailure(SyllabusImportProblem.unavailable);
     }
-    return _draftFrom(response.body);
   }
 
   // the key must differ per document but repeat on a retry of the same one
