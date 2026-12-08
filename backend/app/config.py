@@ -198,6 +198,43 @@ class Settings(BaseSettings):
         ge=1_000,
         le=1_000_000,
     )
+    # a document is read in a process of its own, ended when it goes over. the
+    # service and one of these have to fit the container together
+    syllabus_reader_processes: int = Field(
+        default=1,
+        alias="SYLLABUS_READER_PROCESSES",
+        ge=1,
+        le=8,
+    )
+    syllabus_reader_queue: int = Field(
+        default=7,
+        alias="SYLLABUS_READER_QUEUE",
+        ge=0,
+        le=64,
+    )
+    syllabus_reader_queue_seconds: float = Field(
+        default=10.0,
+        alias="SYLLABUS_READER_QUEUE_SECONDS",
+        gt=0,
+        le=60,
+    )
+    syllabus_reader_cpu_seconds: int = Field(
+        default=5,
+        alias="SYLLABUS_READER_CPU_SECONDS",
+        ge=1,
+        le=60,
+    )
+    syllabus_reader_wall_seconds: float = Field(
+        default=10.0,
+        alias="SYLLABUS_READER_WALL_SECONDS",
+        gt=0,
+        le=120,
+    )
+    syllabus_reader_memory_bytes: int = Field(
+        default=128 * 1_024 * 1_024,
+        alias="SYLLABUS_READER_MEMORY_BYTES",
+        ge=64 * 1_024 * 1_024,
+    )
     syllabus_rate_limit: int = Field(
         default=20,
         alias="SYLLABUS_RATE_LIMIT",

@@ -50,7 +50,7 @@ systems.
 | `document_has_no_text` | 422 | Nothing to read; a scanned PDF, and there is no OCR |
 | `document_too_large` | 413 | Larger than `SYLLABUS_DOCUMENT_MAX_BYTES` |
 | `idempotency_key_invalid` | 422 | Header missing or malformed |
-| `service_busy` | 429 | Every place for an upload is taken; `Retry-After` says when to try again |
+| `service_busy` | 429 | Every place for an upload or for reading one is taken; `Retry-After` says when to try again |
 | `request_timeout` | 408 | The body did not arrive within `REQUEST_BODY_TIMEOUT_SECONDS` |
 | `rate_limited` | 429 | The short-window per-account rate limit is exhausted |
 | `daily_limit` | 429 | The per-account daily extraction cap is exhausted |

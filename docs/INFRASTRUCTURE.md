@@ -222,6 +222,14 @@ the container must have. The next upload is told to try again. A body has
 `--limit-concurrency 64`, which counts idle connections and health checks too,
 so it stays well above the uploads.
 
+Each document is read in a child process, `SYLLABUS_READER_PROCESSES` (1) at a
+time. It is ended after `SYLLABUS_READER_CPU_SECONDS` (5) of processor time,
+`SYLLABUS_READER_WALL_SECONDS` (10) in all, or past
+`SYLLABUS_READER_MEMORY_BYTES` (128 MiB) of address space, and the document is
+answered as `document_unreadable`. `SYLLABUS_READER_QUEUE` (7) others wait up to
+`SYLLABUS_READER_QUEUE_SECONDS` (10) and are then told to try again. The service
+and one reader fit 256 MiB; raise the container limit before the process count.
+
 Firebase verification needs outbound HTTPS to fetch signing keys.
 
 ## Deployment

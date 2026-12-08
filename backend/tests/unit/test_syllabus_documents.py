@@ -1,16 +1,22 @@
 from __future__ import annotations
 
-from zipfile import ZipFile, ZipInfo
+import asyncio
+import io
+import sys
+import time
+from zipfile import BadZipFile, ZipFile, ZipInfo
 
 import pytest
 
+from app.domain.errors import ServiceBusyError
 from app.domain.syllabus import (
     DocumentEncryptedError,
     DocumentHasNoTextError,
     DocumentKind,
     DocumentUnreadableError,
 )
-from app.infrastructure.syllabus.documents import SyllabusDocumentReader
+from app.infrastructure.documents import word, worker
+from app.infrastructure.documents.reader import ReaderLimits, SyllabusDocumentReader
 from tests.syllabus_fixtures import (
     blank_pdf,
     empty_docx,
@@ -20,10 +26,26 @@ from tests.syllabus_fixtures import (
 )
 
 
-def _reader(**overrides: int) -> SyllabusDocumentReader:
-    settings = {"maximum_pages": 60, "maximum_characters": 120_000}
-    settings.update(overrides)
-    return SyllabusDocumentReader(**settings)  # type: ignore[arg-type]
+def _reader(**overrides: float) -> SyllabusDocumentReader:
+    limits = {
+        "maximum_pages": 60,
+        "maximum_characters": 120_000,
+        "cpu_seconds": 5,
+        "wall_seconds": 20.0,
+        "memory_bytes": 128 * 1024 * 1024,
+        "processes": 1,
+        "queue": 7,
+        "queue_seconds": 20.0,
+    }
+    return SyllabusDocumentReader(ReaderLimits(**{**limits, **overrides}))  # type: ignore[arg-type]
+
+
+# stands in for a parser that never ends, eats memory or dies
+def _running(
+    monkeypatch: pytest.MonkeyPatch, reader: SyllabusDocumentReader, code: str
+) -> SyllabusDocumentReader:
+    monkeypatch.setattr(reader, "_command", lambda kind: [sys.executable, "-c", code])
+    return reader
 
 
 async def test_text_is_read_out_of_a_pdf() -> None:
@@ -74,7 +96,7 @@ async def test_text_is_read_out_of_a_word_document() -> None:
         pytest.param([(1, 0)], id="nonempty member without compressed bytes"),
     ],
 )
-async def test_a_word_archive_over_its_limits_is_refused_before_parsing(
+def test_a_word_archive_over_its_limits_is_refused_before_parsing(
     monkeypatch: pytest.MonkeyPatch,
     sizes: list[tuple[int, int]],
 ) -> None:
@@ -91,13 +113,11 @@ async def test_a_word_archive_over_its_limits_is_refused_before_parsing(
 
     monkeypatch.setattr(ZipFile, "infolist", lambda archive: members)
     monkeypatch.setattr(
-        "app.infrastructure.syllabus.documents.docx.Document", unexpected_parse
+        "app.infrastructure.documents.word.docx.Document", unexpected_parse
     )
 
-    with pytest.raises(DocumentUnreadableError) as raised:
-        await _reader().read(content, DocumentKind.docx)
-
-    assert raised.value.code == "document_unreadable"
+    with pytest.raises(BadZipFile):
+        list(word.pieces(content))
 
 
 async def test_the_assessment_table_of_a_word_document_survives() -> None:
@@ -161,3 +181,114 @@ async def test_an_empty_cell_carries_nothing_and_is_dropped() -> None:
 
     assert "Homework" in text
     assert "Homework |" not in text
+
+
+async def test_a_parser_that_never_ends_is_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reader = _running(
+        monkeypatch, _reader(wall_seconds=0.5), "import time; time.sleep(60)"
+    )
+    started = time.monotonic()
+
+    with pytest.raises(DocumentUnreadableError):
+        await reader.read(b"", DocumentKind.pdf)
+
+    assert time.monotonic() - started < 10
+
+
+async def test_a_parser_that_burns_the_processor_is_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    code = (
+        "from app.infrastructure.documents.worker import limit_resources\n"
+        "limit_resources(cpu_seconds=1, memory_bytes=134217728)\n"
+        "while True: pass"
+    )
+    reader = _running(monkeypatch, _reader(), code)
+
+    with pytest.raises(DocumentUnreadableError):
+        await reader.read(b"", DocumentKind.pdf)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="darwin has no such limit")
+async def test_a_parser_that_eats_memory_is_stopped(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    code = (
+        "from app.infrastructure.documents.worker import limit_resources\n"
+        "limit_resources(cpu_seconds=5, memory_bytes=134217728)\n"
+        "bytearray(512 * 1024 * 1024)"
+    )
+    reader = _running(monkeypatch, _reader(), code)
+
+    with pytest.raises(DocumentUnreadableError):
+        await reader.read(b"", DocumentKind.pdf)
+
+
+async def test_a_parser_sees_no_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SYLLABUS_API_KEY", "a-model-key")
+    code = "import os; print(os.environ.get('SYLLABUS_API_KEY'))"
+    reader = _running(monkeypatch, _reader(), code)
+
+    assert (await reader.read(b"", DocumentKind.pdf)).strip() == "None"
+
+
+async def test_a_document_past_the_queue_is_told_to_try_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reader = _running(
+        monkeypatch,
+        _reader(queue=1, queue_seconds=0.2, wall_seconds=1.0),
+        "import time; time.sleep(60)",
+    )
+
+    outcomes = await asyncio.gather(
+        *(reader.read(b"", DocumentKind.pdf) for _ in range(3)),
+        return_exceptions=True,
+    )
+
+    # the first is stopped, the second waits too long, the third finds no place
+    assert isinstance(outcomes[0], DocumentUnreadableError)
+    assert isinstance(outcomes[1], ServiceBusyError)
+    assert isinstance(outcomes[2], ServiceBusyError)
+    with pytest.raises(DocumentUnreadableError):
+        await reader.read(b"", DocumentKind.pdf)
+
+
+async def test_a_cancelled_import_leaves_no_parser_and_frees_its_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reader = _running(monkeypatch, _reader(), "import time; time.sleep(60)")
+    abandoned = asyncio.create_task(reader.read(b"", DocumentKind.pdf))
+    await asyncio.sleep(0.3)
+    abandoned.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await abandoned
+
+    monkeypatch.undo()
+    text = await reader.read(text_pdf("Midterm 40 percent"), DocumentKind.pdf)
+
+    assert "Midterm" in text
+
+
+# the reader runs this in another process, where coverage does not look
+@pytest.mark.parametrize(
+    ("content", "kind", "code"),
+    [
+        (text_pdf("Midterm 40 percent"), DocumentKind.pdf, 0),
+        (syllabus_docx(["Midterm"]), DocumentKind.docx, 0),
+        (encrypted_pdf(), DocumentKind.pdf, worker.ENCRYPTED),
+        (blank_pdf(), DocumentKind.pdf, worker.NO_TEXT),
+    ],
+)
+def test_the_worker_answers_with_its_code(
+    monkeypatch: pytest.MonkeyPatch, content: bytes, kind: DocumentKind, code: int
+) -> None:
+    written = io.BytesIO()
+    monkeypatch.setattr(worker, "limit_resources", lambda **_: None)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(content)))
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(written))
+
+    assert worker.main([kind.value, "60", "1000", "5", "0"]) == code
+    assert (b"Midterm" in written.getvalue()) == (code == 0)

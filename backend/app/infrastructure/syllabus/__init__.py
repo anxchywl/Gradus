@@ -7,6 +7,7 @@ import openai
 
 from app.application.syllabus_service import SyllabusService
 from app.config import Settings, SyllabusProvider
+from app.infrastructure.documents.reader import ReaderLimits, SyllabusDocumentReader
 from app.infrastructure.guards import (
     InMemoryDraftStore,
     InMemoryExtractionBudget,
@@ -18,10 +19,24 @@ from app.infrastructure.syllabus.clients import (
     StructuredModelClient,
     profile_for,
 )
-from app.infrastructure.syllabus.documents import SyllabusDocumentReader
 from app.infrastructure.syllabus.extractor import ModelSyllabusExtractor
 
-__all__ = ["create_model_client", "create_syllabus_service"]
+__all__ = ["create_document_reader", "create_model_client", "create_syllabus_service"]
+
+
+def create_document_reader(settings: Settings) -> SyllabusDocumentReader:
+    return SyllabusDocumentReader(
+        ReaderLimits(
+            maximum_pages=settings.syllabus_document_max_pages,
+            maximum_characters=settings.syllabus_document_max_characters,
+            cpu_seconds=settings.syllabus_reader_cpu_seconds,
+            wall_seconds=settings.syllabus_reader_wall_seconds,
+            memory_bytes=settings.syllabus_reader_memory_bytes,
+            processes=settings.syllabus_reader_processes,
+            queue=settings.syllabus_reader_queue,
+            queue_seconds=settings.syllabus_reader_queue_seconds,
+        )
+    )
 
 
 def create_model_client(settings: Settings) -> StructuredModelClient:
@@ -58,10 +73,7 @@ def create_syllabus_service(
 
     client = create_model_client(settings)
     service = SyllabusService(
-        reader=SyllabusDocumentReader(
-            maximum_pages=settings.syllabus_document_max_pages,
-            maximum_characters=settings.syllabus_document_max_characters,
-        ),
+        reader=create_document_reader(settings),
         extractor=ModelSyllabusExtractor(
             client,
             maximum_output_tokens=settings.syllabus_output_tokens,
