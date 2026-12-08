@@ -32,7 +32,7 @@ services:
       SYLLABUS_READER_MEMORY_BYTES: ${SYLLABUS_READER_MEMORY_BYTES:-134217728}
       SYLLABUS_RATE_LIMIT: ${SYLLABUS_RATE_LIMIT:-20}
       SYLLABUS_RATE_WINDOW_SECONDS: ${SYLLABUS_RATE_WINDOW_SECONDS:-3600}
-      SYLLABUS_DAILY_EXTRACTION_BUDGET: ${SYLLABUS_DAILY_EXTRACTION_BUDGET:-100}
+      SYLLABUS_DAILY_EXTRACTION_BUDGET: ${SYLLABUS_DAILY_EXTRACTION_BUDGET:-600}
       SYLLABUS_ACCOUNT_DAILY_EXTRACTION_BUDGET: ${SYLLABUS_ACCOUNT_DAILY_EXTRACTION_BUDGET:-10}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
@@ -67,6 +67,9 @@ services:
     # the host runs several projects on 3.7 GiB with no swap, so an unbounded
     # container here would be taken out of somebody else's budget
     mem_limit: 256m
+    # one busy import must leave the other core to the other services
+    cpus: 0.75
+    pids_limit: 128
     read_only: true
     tmpfs:
       - /tmp:size=32m,mode=1777

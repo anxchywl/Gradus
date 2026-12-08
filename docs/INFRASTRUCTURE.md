@@ -211,9 +211,13 @@ verified `@nu.edu.kz` account that has the configured operator role. See
 `SYLLABUS_DAILY_EXTRACTION_BUDGET` caps model extraction attempts across all
 accounts, and `SYLLABUS_ACCOUNT_DAILY_EXTRACTION_BUDGET` caps attempts per
 account. Both use a rolling 24-hour window, require positive integers, and
-default to 100 and 10 respectively. Cached drafts and documents rejected before
+default to 600 and 10 respectively. Cached drafts and documents rejected before
 model extraction spend neither budget. Both are in-memory soft caps. Each
-process has its own counters, which reset on restart.
+process has its own counters, which reset on restart. Set a spending limit in the
+provider's console as well, since that one does not depend on this process.
+
+`SYLLABUS_TIMEOUT_SECONDS` (45) is the time for the whole model call. A call the
+provider refuses at once is repeated one time within it.
 
 An upload stays in memory from its first byte to its answer, so
 `SYLLABUS_CONCURRENT_UPLOADS` (8) times `SYLLABUS_DOCUMENT_MAX_BYTES` is memory
@@ -238,7 +242,7 @@ The service is stateless: one container, no database, no volume, nothing to
 migrate and nothing to restore. It needs `SYLLABUS_API_KEY` in its environment
 to read a syllabus; without one it starts and serves health, and the extraction
 endpoint refuses. It shares a host with four other projects, so it
-is capped at 256 MiB and publishes no port of its own.
+is capped at 256 MiB, three quarters of a core and 128 processes, and publishes no port of its own.
 
 A tag matching `v*.*.*` deploys; a push to `main` only validates. The `Deploy`
 workflow refuses before it touches anything if a secret is missing, if CI has

@@ -131,3 +131,10 @@ def test_deployment_verifies_the_host_it_connects_to() -> None:
         assert "known_hosts" in text, (
             f"{workflow.name} must pin the host keys it will accept"
         )
+
+
+def test_the_container_leaves_room_for_the_other_services() -> None:
+    root = WORKFLOWS.parents[1]
+    compose = (root / "docker" / "docker-compose.production.yml").read_text()
+    for limit in ("mem_limit:", "cpus:", "pids_limit:"):
+        assert limit in compose

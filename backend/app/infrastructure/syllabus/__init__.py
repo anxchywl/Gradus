@@ -21,6 +21,9 @@ from app.infrastructure.syllabus.clients import (
 )
 from app.infrastructure.syllabus.extractor import ModelSyllabusExtractor
 
+# the sdks repeat a call twice by default, and each one can be billed
+MODEL_RETRIES = 1
+
 __all__ = ["create_document_reader", "create_model_client", "create_syllabus_service"]
 
 
@@ -49,6 +52,7 @@ def create_model_client(settings: Settings) -> StructuredModelClient:
             anthropic.AsyncAnthropic(
                 api_key=key.get_secret_value(),
                 timeout=settings.syllabus_timeout_seconds,
+                max_retries=MODEL_RETRIES,
             ),
             model=settings.syllabus_model,
         )
@@ -59,6 +63,7 @@ def create_model_client(settings: Settings) -> StructuredModelClient:
             api_key=key.get_secret_value(),
             base_url=settings.syllabus_base_url or profile.base_url,
             timeout=settings.syllabus_timeout_seconds,
+            max_retries=MODEL_RETRIES,
         ),
         model=settings.syllabus_model,
         output_cap_field=profile.output_cap_field,
@@ -77,6 +82,7 @@ def create_syllabus_service(
         extractor=ModelSyllabusExtractor(
             client,
             maximum_output_tokens=settings.syllabus_output_tokens,
+            maximum_seconds=settings.syllabus_timeout_seconds,
         ),
         limiter=InMemoryRateLimiter(
             allowance=settings.syllabus_rate_limit,

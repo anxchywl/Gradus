@@ -281,7 +281,7 @@ def test_the_auth_adapter_must_be_selected_explicitly(
 
 
 def test_the_daily_extraction_budget_has_a_positive_default() -> None:
-    assert settings().syllabus_daily_extraction_budget == 100
+    assert settings().syllabus_daily_extraction_budget == 600
 
     with pytest.raises(
         PydanticValidationError, match="SYLLABUS_DAILY_EXTRACTION_BUDGET"

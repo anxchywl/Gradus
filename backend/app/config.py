@@ -246,8 +246,9 @@ class Settings(BaseSettings):
         alias="SYLLABUS_RATE_WINDOW_SECONDS",
         gt=0,
     )
+    # five courses for 300 students fit the first days of a semester
     syllabus_daily_extraction_budget: int = Field(
-        default=100,
+        default=600,
         alias="SYLLABUS_DAILY_EXTRACTION_BUDGET",
         ge=1,
     )
