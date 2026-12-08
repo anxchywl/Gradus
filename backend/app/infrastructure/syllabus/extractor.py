@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import asyncio
+import re
+
 from pydantic import BaseModel, Field
 
 from app.domain.syllabus import (
@@ -52,7 +55,12 @@ class ExtractedSyllabus(BaseModel):
     )
 
 
+_MARKER = re.compile(r"<\s*/?\s*syllabus\s*>", re.IGNORECASE)
+
+
+# a document that carries the marker could end its own quotation
 def request_for(text: str) -> str:
+    text = _MARKER.sub("syllabus", text)
     return (
         "Extract the course details from the syllabus between the markers.\n"
         "<syllabus>\n"
@@ -81,19 +89,23 @@ class ModelSyllabusExtractor:
         client: StructuredModelClient,
         *,
         maximum_output_tokens: int,
+        maximum_seconds: float,
     ) -> None:
         self._client = client
+        self._maximum_seconds = maximum_seconds
         self._maximum_output_tokens = maximum_output_tokens
 
     async def extract(self, text: str) -> SyllabusDraft:
         try:
-            result = await self._client.complete(
-                system=SYSTEM_PROMPT,
-                user=request_for(text),
-                schema=ExtractedSyllabus,
-                maximum_output_tokens=self._maximum_output_tokens,
-            )
-        except ModelCallError as error:
+            # the sdk counts its time per attempt, and this counts them together
+            async with asyncio.timeout(self._maximum_seconds):
+                result = await self._client.complete(
+                    system=SYSTEM_PROMPT,
+                    user=request_for(text),
+                    schema=ExtractedSyllabus,
+                    maximum_output_tokens=self._maximum_output_tokens,
+                )
+        except (ModelCallError, TimeoutError) as error:
             raise ExtractionUnavailableError(
                 "extraction_unavailable",
                 "The syllabus could not be read right now.",

@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gradus_feature/gradus_feature.dart' show GradusIdToken;
 import 'package:gradus_feature/src/data/http_syllabus_importer.dart';
@@ -48,6 +51,39 @@ class _FakeSession {
     return renews;
   }
 }
+
+class _FakePicker extends FilePicker {
+  _FakePicker(this.file);
+
+  final PlatformFile file;
+  bool? askedForData;
+
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = true,
+    int compressionQuality = 30,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async {
+    askedForData = withData;
+    return FilePickerResult([file]);
+  }
+}
+
+HttpSyllabusImporter pickingImporter(MockClient client) => HttpSyllabusImporter(
+  baseUri: base,
+  idToken: ({forceRefresh = false}) async => 'a-token',
+  onSessionExpired: () async => false,
+  client: client,
+);
 
 final Matcher refusedAsUnavailable = throwsA(
   isA<SyllabusImportFailure>().having(
@@ -186,6 +222,75 @@ void main() {
     expect(called, isFalse);
   });
 
+  test('the size of a picked file is checked before it is read', () async {
+    // nothing is at this path, so reading it would fail in another way
+    final picker = _FakePicker(
+      PlatformFile(
+        name: 'large.pdf',
+        size: maximumSyllabusBytes + 1,
+        path: '/nowhere/large.pdf',
+      ),
+    );
+    FilePicker.platform = picker;
+
+    await expectLater(
+      pickingImporter(
+        MockClient((request) async => http.Response(body({}), 200)),
+      ).importFromFile(),
+      throwsA(
+        isA<SyllabusImportFailure>().having(
+          (failure) => failure.problem,
+          'problem',
+          SyllabusImportProblem.tooLarge,
+        ),
+      ),
+    );
+    expect(picker.askedForData, isFalse);
+  });
+
+  test('a picked file is read from its path', () async {
+    final folder = Directory.systemTemp.createTempSync('syllabus');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    final file = File('${folder.path}/course.pdf')..writeAsBytesSync(pdfBytes);
+    FilePicker.platform = _FakePicker(
+      PlatformFile(name: 'course.pdf', size: pdfBytes.length, path: file.path),
+    );
+    late List<int> sent;
+
+    await pickingImporter(
+      MockClient((request) async {
+        sent = request.bodyBytes;
+        return http.Response(body({'code': 'MATH 273'}), 200);
+      }),
+    ).importFromFile();
+
+    expect(sent, pdfBytes);
+  });
+
+  testWidgets('a server that never answers is given up', (tester) async {
+    final importer = importerFor(
+      MockClient((request) => Completer<http.Response>().future),
+    );
+    Object? failure;
+    unawaited(
+      importer.importFromFile().then<void>(
+        (_) {},
+        onError: (Object error) => failure = error,
+      ),
+    );
+
+    await tester.pump(const Duration(seconds: 91));
+
+    expect(
+      failure,
+      isA<SyllabusImportFailure>().having(
+        (failure) => failure.problem,
+        'problem',
+        SyllabusImportProblem.unavailable,
+      ),
+    );
+  });
+
   test('a response with nothing usable in it is a failure', () async {
     final importer = importerFor(
       MockClient((request) async => http.Response(body({}), 200)),
@@ -254,6 +359,7 @@ void main() {
       'document_unsupported_type': SyllabusImportProblem.unsupportedType,
       'document_encrypted': SyllabusImportProblem.encrypted,
       'document_has_no_text': SyllabusImportProblem.noText,
+      'document_unreadable': SyllabusImportProblem.noText,
       'extraction_unavailable': SyllabusImportProblem.unavailable,
     };
     for (final entry in cases.entries) {

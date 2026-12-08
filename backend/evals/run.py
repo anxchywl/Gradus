@@ -11,9 +11,9 @@ from pathlib import Path
 
 from app.config import Settings, SyllabusProvider
 from app.domain.syllabus import require_supported_document
-from app.infrastructure.syllabus import create_model_client
+from app.infrastructure.documents.reader import SyllabusDocumentReader
+from app.infrastructure.syllabus import create_document_reader, create_model_client
 from app.infrastructure.syllabus.clients import StructuredModelClient
-from app.infrastructure.syllabus.documents import SyllabusDocumentReader
 from app.infrastructure.syllabus.extractor import (
     SYSTEM_PROMPT,
     ExtractedSyllabus,
@@ -182,10 +182,7 @@ async def main() -> None:
         SYLLABUS_BASE_URL=arguments.base_url,
     )
     client = create_model_client(settings)
-    reader = SyllabusDocumentReader(
-        maximum_pages=settings.syllabus_document_max_pages,
-        maximum_characters=settings.syllabus_document_max_characters,
-    )
+    reader = create_document_reader(settings)
     plan = f"{len(cases)} cases x {arguments.repeat}"
     print(f"{arguments.provider}/{arguments.model}, {plan}")
     scores: list[CaseScore] = []

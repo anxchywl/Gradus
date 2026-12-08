@@ -53,14 +53,15 @@ jobs:
             exit 1
           fi
 
-      # the revision is the one CI tested, never "whatever main is now"
+      # the revision is the one CI tested, never "whatever main is now". the
+      # weekly run only scans, so its success says nothing about the tests
       - name: Require a green CI run for this revision
         env:
           GH_TOKEN: ${{ github.token }}
           REVISION: ${{ github.sha }}
         run: |
           conclusion=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=$REVISION" \
-            --jq '[.workflow_runs[] | select(.name == "CI")] | first | .conclusion // "none"')
+            --jq '[.workflow_runs[] | select(.name == "CI" and .event != "schedule")] | first | .conclusion // "none"')
           echo "CI for $REVISION: $conclusion"
           [ "$conclusion" = "success" ] ||
             { echo "refusing to deploy a revision CI has not passed" >&2; exit 1; }

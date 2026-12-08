@@ -99,7 +99,9 @@ omits the CI-only jobs listed below:
 
 CI additionally runs gitleaks over the full history, osv-scanner on both
 lockfiles, an Android debug build, ShellCheck, Compose validation and a Docker
-build. Both scanner binaries are checksum-verified before they run, and every
+build. The two scans also run every Monday, because a new advisory arrives
+without a commit; that run skips every other job, and the deploy guard ignores
+it. Both scanner binaries are checksum-verified before they run, and every
 action is pinned to a commit SHA;
 `backend/tests/unit/test_ci_policy.py` fails the build if either stops being
 true.
@@ -209,9 +211,28 @@ verified `@nu.edu.kz` account that has the configured operator role. See
 `SYLLABUS_DAILY_EXTRACTION_BUDGET` caps model extraction attempts across all
 accounts, and `SYLLABUS_ACCOUNT_DAILY_EXTRACTION_BUDGET` caps attempts per
 account. Both use a rolling 24-hour window, require positive integers, and
-default to 100 and 10 respectively. Cached drafts and documents rejected before
+default to 600 and 10 respectively. Cached drafts and documents rejected before
 model extraction spend neither budget. Both are in-memory soft caps. Each
-process has its own counters, which reset on restart.
+process has its own counters, which reset on restart. Set a spending limit in the
+provider's console as well, since that one does not depend on this process.
+
+`SYLLABUS_TIMEOUT_SECONDS` (45) is the time for the whole model call. A call the
+provider refuses at once is repeated one time within it.
+
+An upload stays in memory from its first byte to its answer, so
+`SYLLABUS_CONCURRENT_UPLOADS` (8) times `SYLLABUS_DOCUMENT_MAX_BYTES` is memory
+the container must have. The next upload is told to try again. A body has
+`REQUEST_BODY_TIMEOUT_SECONDS` (30) to arrive. uvicorn starts with
+`--limit-concurrency 64`, which counts idle connections and health checks too,
+so it stays well above the uploads.
+
+Each document is read in a child process, `SYLLABUS_READER_PROCESSES` (1) at a
+time. It is ended after `SYLLABUS_READER_CPU_SECONDS` (5) of processor time,
+`SYLLABUS_READER_WALL_SECONDS` (10) in all, or past
+`SYLLABUS_READER_MEMORY_BYTES` (128 MiB) of address space, and the document is
+answered as `document_unreadable`. `SYLLABUS_READER_QUEUE` (7) others wait up to
+`SYLLABUS_READER_QUEUE_SECONDS` (10) and are then told to try again. The service
+and one reader fit 256 MiB; raise the container limit before the process count.
 
 Firebase verification needs outbound HTTPS to fetch signing keys.
 
@@ -221,7 +242,7 @@ The service is stateless: one container, no database, no volume, nothing to
 migrate and nothing to restore. It needs `SYLLABUS_API_KEY` in its environment
 to read a syllabus; without one it starts and serves health, and the extraction
 endpoint refuses. It shares a host with four other projects, so it
-is capped at 256 MiB and publishes no port of its own.
+is capped at 256 MiB, three quarters of a core and 128 processes, and publishes no port of its own.
 
 A tag matching `v*.*.*` deploys; a push to `main` only validates. The `Deploy`
 workflow refuses before it touches anything if a secret is missing, if CI has

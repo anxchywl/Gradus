@@ -12,14 +12,13 @@ from numer_identity import KeySource
 from starlette.exceptions import HTTPException as StarletteHttpException
 from starlette.responses import Response
 
+from app.api.body import receive_body
 from app.api.errors import (
-    error_response,
     handle_app_error,
     handle_http_error,
     handle_unexpected_error,
     handle_validation_error,
 )
-from app.api.headers import require_bearer_token
 from app.api.router import router
 from app.config import (
     SYLLABUS_EXTRACTION_PATH,
@@ -28,11 +27,13 @@ from app.config import (
     Settings,
     get_settings,
 )
-from app.domain.errors import AppError, UnauthorizedError
+from app.dependencies import require_identity
+from app.domain.errors import AppError
 from app.infrastructure.auth import (
     create_firebase_resolver,
     create_principal_resolver,
 )
+from app.infrastructure.guards import UploadSlots
 from app.infrastructure.syllabus import create_syllabus_service
 
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -74,6 +75,7 @@ def create_app(
         lifespan=lifespan,
     )
     application.state.settings = active_settings
+    uploads = UploadSlots(active_settings.syllabus_concurrent_uploads)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=active_settings.cors_allowed_origins,
@@ -102,44 +104,19 @@ def create_app(
         request.state.request_id = request_id
 
         path = request.url.path
-        response: Response | None = None
-        if request.method == "POST" and path == SYLLABUS_EXTRACTION_PATH:
-            try:
-                require_bearer_token(request.headers.get("Authorization"))
-            except UnauthorizedError as error:
-                response = await handle_app_error(request, error)
-
-        if response is None and request.method in BODY_METHODS:
-            limit = active_settings.body_limit_for(path)
-            content_length = request.headers.get("Content-Length")
-            if (
-                content_length is not None
-                and content_length.isdigit()
-                and int(content_length) > limit
-            ):
-                return error_response(
-                    request,
-                    status_code=413,
-                    code="request_body_too_large",
-                    message="The request body is too large.",
-                )
-            # a declared Content-Length can lie, so count what actually arrives
-            chunks: list[bytes] = []
-            received = 0
-            async for chunk in request.stream():
-                received += len(chunk)
-                if received > limit:
-                    return error_response(
-                        request,
-                        status_code=413,
-                        code="request_body_too_large",
-                        message="The request body is too large.",
-                    )
-                chunks.append(chunk)
-            request._body = b"".join(chunks)  # noqa: SLF001
-
-        if response is None:
-            response = await call_next(request)
+        try:
+            if request.method == "POST" and path == SYLLABUS_EXTRACTION_PATH:
+                # a stranger's upload must cost nothing, so the token comes first
+                await require_identity(request, request.headers.get("Authorization"))
+                with uploads.hold():
+                    await receive_body(request, active_settings)
+                    response = await call_next(request)
+            else:
+                if request.method in BODY_METHODS:
+                    await receive_body(request, active_settings)
+                response = await call_next(request)
+        except AppError as error:
+            response = await handle_app_error(request, error)
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -13,6 +14,9 @@ import '../domain/syllabus.dart';
 // refuse a file this size before reading it into memory; the server caps it
 // again, because a client-side limit protects the device rather than the server
 const int maximumSyllabusBytes = 4 * 1024 * 1024;
+
+// above the queue, the reading and the model call of the server together
+const Duration _answerWithin = Duration(seconds: 90);
 
 const int _maximumCodeLength = 24;
 const int _maximumTitleLength = 120;
@@ -70,15 +74,19 @@ class HttpSyllabusImporter implements SyllabusImporter {
   ) async {
     final token = await _currentToken();
     try {
-      return await _client.post(
-        baseUri.resolve('api/v1/syllabus-extractions'),
-        headers: {
-          'Authorization': 'Bearer $token',
-          'Content-Type': contentType,
-          'Idempotency-Key': key,
-        },
-        body: bytes,
-      );
+      return await _client
+          .post(
+            baseUri.resolve('api/v1/syllabus-extractions'),
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Content-Type': contentType,
+              'Idempotency-Key': key,
+            },
+            body: bytes,
+          )
+          .timeout(_answerWithin);
+    } on TimeoutException {
+      throw const SyllabusImportFailure(SyllabusImportProblem.unavailable);
     } on http.ClientException {
       throw const SyllabusImportFailure(SyllabusImportProblem.network);
     } on SocketException {
@@ -135,7 +143,10 @@ class HttpSyllabusImporter implements SyllabusImporter {
       'document_unsupported_type' => SyllabusImportProblem.unsupportedType,
       'document_too_large' => SyllabusImportProblem.tooLarge,
       'document_encrypted' => SyllabusImportProblem.encrypted,
-      'document_has_no_text' => SyllabusImportProblem.noText,
+      // offering the same file again would never work
+      'document_has_no_text' ||
+      'document_unreadable' ||
+      'document_empty' => SyllabusImportProblem.noText,
       'campus_account_required' => SyllabusImportProblem.campusAccountRequired,
       _ => SyllabusImportProblem.unavailable,
     };
@@ -222,8 +233,12 @@ Future<List<int>?> _pickWithPlatformPicker() async {
   final result = await FilePicker.platform.pickFiles(
     type: FileType.custom,
     allowedExtensions: const ['pdf', 'docx'],
-    withData: true,
   );
-  final bytes = result?.files.singleOrNull?.bytes;
-  return bytes;
+  final file = result?.files.singleOrNull;
+  final path = file?.path;
+  if (file == null || path == null) return null;
+  if (file.size > maximumSyllabusBytes) {
+    throw const SyllabusImportFailure(SyllabusImportProblem.tooLarge);
+  }
+  return File(path).readAsBytes();
 }

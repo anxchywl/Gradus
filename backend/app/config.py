@@ -128,6 +128,12 @@ class Settings(BaseSettings):
         ge=1_024,
         le=10 * 1_024 * 1_024,
     )
+    request_body_timeout_seconds: float = Field(
+        default=30.0,
+        alias="REQUEST_BODY_TIMEOUT_SECONDS",
+        gt=0,
+        le=300,
+    )
     # syllabus extraction. with no key the endpoint refuses rather than the
     # service failing to start: health must stay answerable either way
     syllabus_api_key: SecretStr | None = Field(
@@ -173,6 +179,13 @@ class Settings(BaseSettings):
         ge=1_024,
         le=16 * 1_024 * 1_024,
     )
+    # held from the first byte to the answer, at up to the size above each
+    syllabus_concurrent_uploads: int = Field(
+        default=8,
+        alias="SYLLABUS_CONCURRENT_UPLOADS",
+        ge=1,
+        le=64,
+    )
     syllabus_document_max_pages: int = Field(
         default=60,
         alias="SYLLABUS_DOCUMENT_MAX_PAGES",
@@ -185,6 +198,43 @@ class Settings(BaseSettings):
         ge=1_000,
         le=1_000_000,
     )
+    # a document is read in a process of its own, ended when it goes over. the
+    # service and one of these have to fit the container together
+    syllabus_reader_processes: int = Field(
+        default=1,
+        alias="SYLLABUS_READER_PROCESSES",
+        ge=1,
+        le=8,
+    )
+    syllabus_reader_queue: int = Field(
+        default=7,
+        alias="SYLLABUS_READER_QUEUE",
+        ge=0,
+        le=64,
+    )
+    syllabus_reader_queue_seconds: float = Field(
+        default=10.0,
+        alias="SYLLABUS_READER_QUEUE_SECONDS",
+        gt=0,
+        le=60,
+    )
+    syllabus_reader_cpu_seconds: int = Field(
+        default=5,
+        alias="SYLLABUS_READER_CPU_SECONDS",
+        ge=1,
+        le=60,
+    )
+    syllabus_reader_wall_seconds: float = Field(
+        default=10.0,
+        alias="SYLLABUS_READER_WALL_SECONDS",
+        gt=0,
+        le=120,
+    )
+    syllabus_reader_memory_bytes: int = Field(
+        default=128 * 1_024 * 1_024,
+        alias="SYLLABUS_READER_MEMORY_BYTES",
+        ge=64 * 1_024 * 1_024,
+    )
     syllabus_rate_limit: int = Field(
         default=20,
         alias="SYLLABUS_RATE_LIMIT",
@@ -196,8 +246,9 @@ class Settings(BaseSettings):
         alias="SYLLABUS_RATE_WINDOW_SECONDS",
         gt=0,
     )
+    # five courses for 300 students fit the first days of a semester
     syllabus_daily_extraction_budget: int = Field(
-        default=100,
+        default=600,
         alias="SYLLABUS_DAILY_EXTRACTION_BUDGET",
         ge=1,
     )
