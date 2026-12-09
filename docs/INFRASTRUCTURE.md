@@ -216,8 +216,8 @@ model extraction spend neither budget. Both are in-memory soft caps. Each
 process has its own counters, which reset on restart. Set a spending limit in the
 provider's console as well, since that one does not depend on this process.
 
-`SYLLABUS_TIMEOUT_SECONDS` (45) is the time for the whole model call. A call the
-provider refuses at once is repeated one time within it.
+`SYLLABUS_TIMEOUT_SECONDS` (45) is the time for the whole model call, which is
+never repeated. The app waits 60 seconds for an import, so keep this below that.
 
 An upload stays in memory from its first byte to its answer, so
 `SYLLABUS_CONCURRENT_UPLOADS` (8) times `SYLLABUS_DOCUMENT_MAX_BYTES` is memory

@@ -21,8 +21,8 @@ from app.infrastructure.syllabus.clients import (
 )
 from app.infrastructure.syllabus.extractor import ModelSyllabusExtractor
 
-# the sdks repeat a call twice by default, and each one can be billed
-MODEL_RETRIES = 1
+# the sdks repeat a call twice by default, unseen and each one can be billed
+MODEL_RETRIES = 0
 
 __all__ = ["create_document_reader", "create_model_client", "create_syllabus_service"]
 

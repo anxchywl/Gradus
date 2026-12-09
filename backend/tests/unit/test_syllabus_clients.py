@@ -9,6 +9,8 @@ import openai
 import pytest
 from pydantic import BaseModel
 
+from app.config import Settings
+from app.infrastructure.syllabus import create_model_client
 from app.infrastructure.syllabus.clients import (
     AnthropicModelClient,
     ModelCallError,
@@ -193,6 +195,36 @@ async def test_closing_a_client_closes_the_transport_underneath_it() -> None:
     sdk = _AnthropicSdk(_AnthropicResponse(None))
     await AnthropicModelClient(sdk, model="m").aclose()  # type: ignore[arg-type]
     assert sdk.closed
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "gemini"])
+async def test_a_refused_call_is_never_repeated(
+    provider: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+
+    async def refuse(*_: Any, **__: Any) -> httpx2.Response:
+        nonlocal calls
+        calls += 1
+        return httpx2.Response(503, request=httpx2.Request("POST", "https://x.test"))
+
+    monkeypatch.setattr(httpx2.AsyncClient, "send", refuse)
+    client = create_model_client(
+        Settings(
+            _env_file=None,
+            APP_ENV="development",
+            AUTH_ADAPTER="development",
+            DEVELOPMENT_AUTH_TOKEN="student-token",
+            DEVELOPMENT_OPERATOR_AUTH_TOKEN="operator-token",
+            SYLLABUS_API_KEY="unused",
+            SYLLABUS_PROVIDER=provider,
+        )
+    )
+    with pytest.raises(ModelCallError):
+        await client.complete(
+            system="s", user="u", schema=_Schema, maximum_output_tokens=300
+        )
+    assert calls == 1
 
 
 def test_every_compatible_endpoint_is_https() -> None:
