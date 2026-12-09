@@ -18,7 +18,7 @@ dependencies:
     git:
       url: https://github.com/anxchywl/NUmer.git
       path: packages/numer_ui
-      ref: numer-ui-v0.1.0
+      ref: numer-ui-v0.2.0
   gradus_feature:
     path: ../gradus_feature
 
