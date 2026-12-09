@@ -279,7 +279,7 @@ void main() {
       ),
     );
 
-    await tester.pump(const Duration(seconds: 91));
+    await tester.pump(const Duration(seconds: 61));
 
     expect(
       failure,
@@ -289,6 +289,63 @@ void main() {
         SyllabusImportProblem.unavailable,
       ),
     );
+  });
+
+  testWidgets('one limit holds for a renewed session too', (tester) async {
+    var requests = 0;
+    final importer = importerFor(
+      MockClient((_) async {
+        requests++;
+        await Future<void>.delayed(const Duration(seconds: 40));
+        return http.Response(errorBody('unauthorized'), 401);
+      }),
+      onSessionExpired: () async => true,
+    );
+    Object? failure;
+    unawaited(
+      importer.importFromFile().then<void>(
+        (_) {},
+        onError: (Object error) => failure = error,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 41));
+    await tester.pump(const Duration(seconds: 20));
+
+    expect(
+      failure,
+      isA<SyllabusImportFailure>().having(
+        (it) => it.problem,
+        'problem',
+        SyllabusImportProblem.unavailable,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 60));
+    expect(requests, 2);
+  });
+
+  testWidgets('a session renewed too late sends nothing more', (tester) async {
+    var requests = 0;
+    final renewed = Completer<bool>();
+    final importer = importerFor(
+      MockClient((_) async {
+        requests++;
+        return http.Response(errorBody('unauthorized'), 401);
+      }),
+      onSessionExpired: () => renewed.future,
+    );
+    Object? failure;
+    unawaited(
+      importer.importFromFile().then<void>(
+        (_) {},
+        onError: (Object error) => failure = error,
+      ),
+    );
+    await tester.pump(const Duration(seconds: 61));
+    expect(failure, isA<SyllabusImportFailure>());
+
+    renewed.complete(true);
+    await tester.pump();
+    expect(requests, 1);
   });
 
   test('a response with nothing usable in it is a failure', () async {
