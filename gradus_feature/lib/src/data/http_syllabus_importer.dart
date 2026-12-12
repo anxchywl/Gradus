@@ -15,8 +15,8 @@ import '../domain/syllabus.dart';
 // again, because a client-side limit protects the device rather than the server
 const int maximumSyllabusBytes = 4 * 1024 * 1024;
 
-// above the queue, the reading and the model call of the server together
-const Duration _answerWithin = Duration(seconds: 90);
+// for the token, a renewed session and the answer together
+const Duration _answerWithin = Duration(seconds: 60);
 
 const int _maximumCodeLength = 24;
 const int _maximumTitleLength = 120;
@@ -54,17 +54,31 @@ class HttpSyllabusImporter implements SyllabusImporter {
       throw const SyllabusImportFailure(SyllabusImportProblem.unsupportedType);
     }
 
-    // one key across both attempts, so a repeat cannot pay for a second read
-    final key = _idempotencyKey();
-    var response = await _post(bytes, contentType, key);
-    if (response.statusCode == 401 && await onSessionExpired()) {
-      response = await _post(bytes, contentType, key);
-    }
-
+    final response = await _answerTo(bytes, contentType);
     if (response.statusCode != 200) {
       throw SyllabusImportFailure(_problemOf(response));
     }
     return _draftFrom(response.body);
+  }
+
+  Future<http.Response> _answerTo(List<int> bytes, String contentType) async {
+    // one key across both attempts, so a repeat cannot pay for a second read
+    final key = _idempotencyKey();
+    var isGivenUp = false;
+    Future<http.Response> ask() async {
+      final response = await _post(bytes, contentType, key);
+      if (response.statusCode != 401 || isGivenUp) return response;
+      final isRenewed = await onSessionExpired();
+      if (!isRenewed || isGivenUp) return response;
+      return _post(bytes, contentType, key);
+    }
+
+    try {
+      return await ask().timeout(_answerWithin);
+    } on TimeoutException {
+      isGivenUp = true;
+      throw const SyllabusImportFailure(SyllabusImportProblem.unavailable);
+    }
   }
 
   Future<http.Response> _post(
@@ -74,19 +88,15 @@ class HttpSyllabusImporter implements SyllabusImporter {
   ) async {
     final token = await _currentToken();
     try {
-      return await _client
-          .post(
-            baseUri.resolve('api/v1/syllabus-extractions'),
-            headers: {
-              'Authorization': 'Bearer $token',
-              'Content-Type': contentType,
-              'Idempotency-Key': key,
-            },
-            body: bytes,
-          )
-          .timeout(_answerWithin);
-    } on TimeoutException {
-      throw const SyllabusImportFailure(SyllabusImportProblem.unavailable);
+      return await _client.post(
+        baseUri.resolve('api/v1/syllabus-extractions'),
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Content-Type': contentType,
+          'Idempotency-Key': key,
+        },
+        body: bytes,
+      );
     } on http.ClientException {
       throw const SyllabusImportFailure(SyllabusImportProblem.network);
     } on SocketException {
