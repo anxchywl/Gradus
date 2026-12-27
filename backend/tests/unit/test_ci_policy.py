@@ -138,3 +138,14 @@ def test_the_container_leaves_room_for_the_other_services() -> None:
     compose = (root / "docker" / "docker-compose.production.yml").read_text()
     for limit in ("mem_limit:", "cpus:", "pids_limit:"):
         assert limit in compose
+
+
+def test_deployment_waits_for_every_check() -> None:
+    # a check added later and not named here would not hold a deployment back
+    ci = (WORKFLOWS / "ci.yml").read_text()
+    jobs = set(re.findall(r"^  ([\w-]+):$", ci.split("\njobs:\n")[1], re.MULTILINE))
+    deploy = ci.split("\n  deploy:\n")[1]
+    needs = re.search(r"    needs:\n((?:      - [\w-]+\n)+)", deploy)
+    assert needs
+    assert set(re.findall(r"- ([\w-]+)", needs[1])) == jobs - {"deploy"}
+    assert "vars.DEPLOY_ENABLED == 'true'" in deploy

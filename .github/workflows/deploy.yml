@@ -1,15 +1,13 @@
 name: Deploy
 
-# a release is a tag, and only a tag: pushing to main validates, it does not
-# ship. the manual trigger exists so a rollback does not need a new tag
+# CI calls this after every check of a push to main passed. the manual trigger
+# repeats a deployment or goes back to an earlier commit
 on:
-  push:
-    tags:
-      - "v*.*.*"
+  workflow_call:
   workflow_dispatch:
     inputs:
       revision:
-        description: "commit to deploy; defaults to the one this run checks out"
+        description: "full commit id to deploy, the newest one of main by default"
         required: false
 
 # reading the repository and its check runs is all a deployment needs from the
@@ -55,10 +53,12 @@ jobs:
 
       # the revision is the one CI tested, never "whatever main is now". the
       # weekly run only scans, so its success says nothing about the tests
+      # when CI calls this its own checks have just passed
       - name: Require a green CI run for this revision
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
-          REVISION: ${{ github.sha }}
+          REVISION: ${{ inputs.revision || github.sha }}
         run: |
           conclusion=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=$REVISION" \
             --jq '[.workflow_runs[] | select(.name == "CI" and .event != "schedule")] | first | .conclusion // "none"')
@@ -84,7 +84,8 @@ jobs:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
-          REVISION: ${{ github.sha }}
+          REVISION: ${{ inputs.revision || github.sha }}
+        # the modules share one small host, so only one builds at a time
         run: |
           ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes \
             "$SSH_USER@$SSH_HOST" \
@@ -92,7 +93,8 @@ jobs:
              cd '$DEPLOY_PATH'
              git fetch --tags --prune origin
              git checkout --detach '$REVISION'
-             DEPLOY_REF='$REVISION' ENV_FILE='$DEPLOY_PATH/.env.production' ./deploy/deploy.sh"
+             DEPLOY_REF='$REVISION' ENV_FILE='$DEPLOY_PATH/.env.production' \
+               flock -w 1800 \"\$HOME/.module-deploy.lock\" ./deploy/deploy.sh"
 
       # the script health-checks from the host; this checks the same endpoint
       # from outside, which is the path a student's phone actually takes

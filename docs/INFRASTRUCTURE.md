@@ -244,12 +244,15 @@ to read a syllabus; without one it starts and serves health, and the extraction
 endpoint refuses. It shares a host with four other projects, so it
 is capped at 256 MiB, three quarters of a core and 128 processes, and publishes no port of its own.
 
-A tag matching `v*.*.*` deploys; a push to `main` only validates. The `Deploy`
-workflow refuses before it touches anything if a secret is missing, if CI has
-not passed on that exact revision, or if the host key does not match, and
-`backend/tests/unit/test_ci_policy.py` fails the build if any of those three guards is removed.
-`workflow_dispatch` runs the same job without a new tag, which is how a rollback
-goes out.
+A push to `main` deploys by itself once every CI job passed, when something
+under `backend/`, `docker/` or `deploy/` changed and the repository variable
+`DEPLOY_ENABLED` is `true`. A Flutter change never touches the server, and a tag
+deploys nothing. The host has one deploy lock for all modules, so two never
+build at once. `Deploy` refuses before it touches anything if a secret is
+missing or if the host key does not match. Started by hand it can deploy an
+earlier commit, which is how a rollback goes out, and it requires that CI passed
+on that exact commit. `backend/tests/unit/test_ci_policy.py` fails the build if
+one of these guards is removed.
 
 Deploying by hand does the same thing from the host itself:
 

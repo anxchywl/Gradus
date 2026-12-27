@@ -248,3 +248,27 @@ jobs:
         run: |
           osv-scanner scan source --lockfile=backend/uv.lock
           osv-scanner scan source --lockfile=gradus_app/pubspec.lock
+
+  deploy:
+    name: Deploy
+    # a job skipped because its area did not change is fine, a failed one is not
+    if: |
+      always() &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.DEPLOY_ENABLED == 'true' &&
+      (needs.changes.outputs.backend == 'true' || needs.changes.outputs.deploy == 'true') &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled')
+    needs:
+      - changes
+      - backend-quality
+      - flutter-quality
+      - android-build
+      - deployment-validation
+      - security
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit
